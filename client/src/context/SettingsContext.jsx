@@ -31,6 +31,7 @@ export const SettingsContext = createContext({
   settings: {
     storeName: 'Swarada Saree Center',
     logoUrl: null,
+    faviconUrl: null,
     menus: DEFAULT_MENUS,
   },
   refreshSettings: () => {},
@@ -50,6 +51,7 @@ export const SettingsProvider = ({ children }) => {
     return {
       storeName: 'Swarada Saree Center',
       logoUrl: null,
+      faviconUrl: null,
       menus: DEFAULT_MENUS,
     };
   });
@@ -72,9 +74,12 @@ export const SettingsProvider = ({ children }) => {
       if (res && res.data) {
         const rawLogo = res.data.logoUrl || '';
         const normalizedLogo = rawLogo ? rawLogo.replace(/^https?:\/\/[^/]+(\/uploads\/)/i, '$1') : null;
+        const rawFavicon = res.data.faviconUrl || '';
+        const normalizedFavicon = rawFavicon ? rawFavicon.replace(/^https?:\/\/[^/]+(\/uploads\/)/i, '$1') : null;
         const newSettings = {
           ...res.data,
           logoUrl: normalizedLogo,
+          faviconUrl: normalizedFavicon,
           menus: res.data.menus && res.data.menus.length > 0 ? res.data.menus : DEFAULT_MENUS,
         };
         setSettings(newSettings);
@@ -99,11 +104,12 @@ export const SettingsProvider = ({ children }) => {
     document.title = settings?.storeName || 'Swarada Saree Center';
   }, [settings?.storeName]);
 
-  // Dynamically synchronize favicon with logo uploaded from Admin Panel
+  // Dynamically synchronize favicon with custom Favicon or Logo uploaded from Admin Panel
   useEffect(() => {
-    if (settings?.logoUrl) {
+    const targetFavicon = settings?.faviconUrl || settings?.logoUrl;
+    if (targetFavicon) {
       try {
-        const rawUrl = settings.logoUrl;
+        const rawUrl = targetFavicon;
         const cleanUrl = rawUrl.startsWith('http')
           ? rawUrl
           : rawUrl.startsWith('/')
@@ -113,14 +119,17 @@ export const SettingsProvider = ({ children }) => {
           ? `${cleanUrl}&v=${encodeURIComponent(rawUrl)}`
           : `${cleanUrl}?v=${encodeURIComponent(rawUrl)}`;
 
-        let link = document.querySelector("link[rel*='icon']");
-        if (!link) {
-          link = document.createElement('link');
+        const links = document.querySelectorAll("link[rel*='icon']");
+        if (links && links.length > 0) {
+          links.forEach((l) => {
+            l.href = cacheBusted;
+          });
+        } else {
+          const link = document.createElement('link');
           link.rel = 'shortcut icon';
+          link.href = cacheBusted;
           document.getElementsByTagName('head')[0].appendChild(link);
         }
-        link.type = 'image/x-icon';
-        link.href = cacheBusted;
 
         let appleTouch = document.querySelector("link[rel='apple-touch-icon']");
         if (!appleTouch) {
@@ -133,7 +142,7 @@ export const SettingsProvider = ({ children }) => {
         // Silently preserve standard favicon
       }
     }
-  }, [settings?.logoUrl]);
+  }, [settings?.faviconUrl, settings?.logoUrl]);
 
   return (
     <SettingsContext.Provider value={{ settings, refreshSettings: () => fetchSettings(true) }}>

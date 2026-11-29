@@ -76,6 +76,7 @@ export const SettingsManager = () => {
     storeName: 'Swarada Saree Center',
     tagline: 'Pure Handloom Paithani, Banarasi & Ethnic Fashion',
     logoUrl: '',
+    faviconUrl: '',
     location: 'Shop 12, Mahadwar Road, Near Mahalaxmi Mandir, Kolhapur - 416002',
     phone: '+91 93255 85754',
     email: 'orders@swaradasareecenter.com',
@@ -214,6 +215,7 @@ export const SettingsManager = () => {
             storeName: map.store_name || prev.storeName,
             tagline: map.store_tagline || prev.tagline,
             logoUrl: (map.store_logo_url || '').replace(/^https?:\/\/[^/]+(\/uploads\/)/i, '$1'),
+            faviconUrl: (map.store_favicon_url || '').replace(/^https?:\/\/[^/]+(\/uploads\/)/i, '$1'),
             phone: map.store_phone || prev.phone,
             email: map.store_email || prev.email,
             location: map.store_address || prev.location,
@@ -366,6 +368,7 @@ export const SettingsManager = () => {
         store_name: storeSettings.storeName,
         store_tagline: storeSettings.tagline,
         store_logo_url: storeSettings.logoUrl,
+        store_favicon_url: storeSettings.faviconUrl,
         store_phone: storeSettings.phone,
         store_email: storeSettings.email,
         store_address: storeSettings.location,
@@ -609,6 +612,64 @@ export const SettingsManager = () => {
                     className="text-xs text-rose-600 hover:text-rose-800 font-semibold"
                   >
                     Remove Logo
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Custom Favicon Upload Section */}
+            <div className="p-5 border border-[#D4AF37]/40 bg-white rounded-lg space-y-3 shadow-xs">
+              <div className="flex items-start justify-between">
+                <div>
+                  <h3 className="font-heading font-bold text-sm text-[#641B32] flex items-center space-x-2">
+                    <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+                    <span>Store Favicon (Browser Tab Icon)</span>
+                  </h3>
+                  <p className="text-[11px] text-[#594E4E] mt-0.5">
+                    Upload a square icon (PNG, ICO, or SVG, recommended 32x32px or 64x64px). This icon appears on browser tabs, bookmarks, and mobile home screens.
+                  </p>
+                </div>
+                {storeSettings.faviconUrl && (
+                  <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded">
+                    Active Favicon Set
+                  </span>
+                )}
+              </div>
+
+              <div className="max-w-xs pt-2">
+                <ImageUploader
+                  value={storeSettings.faviconUrl}
+                  onChange={(url) => setStoreSettings({ ...storeSettings, faviconUrl: url })}
+                  aspectRatio="square"
+                  placeholder="Upload Square Favicon"
+                />
+              </div>
+
+              {storeSettings.faviconUrl && (
+                <div className="mt-3 p-3 bg-neutral-50 border border-neutral-200 rounded-lg flex items-center justify-between">
+                  <div className="flex items-center space-x-3">
+                    {/* Mock Browser Tab Preview */}
+                    <div className="flex items-center space-x-2 bg-white border border-neutral-200 px-3 py-1.5 rounded-t-md shadow-xs">
+                      <img
+                        src={storeSettings.faviconUrl?.replace(/^https?:\/\/[^/]+(\/uploads\/)/i, '$1')}
+                        alt="Favicon Preview"
+                        className="w-4 h-4 object-contain rounded-xs"
+                      />
+                      <span className="text-xs font-medium text-neutral-700 truncate max-w-[120px]">
+                        {storeSettings.storeName || 'Swarada Saree Center'}
+                      </span>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-xs text-[#292323]">Active Tab Favicon</p>
+                      <p className="text-[10px] text-neutral-400 truncate max-w-xs">{storeSettings.faviconUrl}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStoreSettings({ ...storeSettings, faviconUrl: '' })}
+                    className="text-xs text-rose-600 hover:text-rose-800 font-semibold cursor-pointer"
+                  >
+                    Remove Favicon
                   </button>
                 </div>
               )}

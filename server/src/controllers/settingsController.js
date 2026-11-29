@@ -105,6 +105,7 @@ const getPublicSettings = catchAsync(async (req, res) => {
       storeName: map.store_name || 'Swarada Saree Center',
       tagline: map.store_tagline || "Kolhapur's Destination for Premium Sarees & Ethnic Fashion",
       logoUrl: sanitizeUploadUrl(map.store_logo_url) || null,
+      faviconUrl: sanitizeUploadUrl(map.store_favicon_url) || null,
       phone: (map.store_phone && map.store_phone !== '+91 98220 12345') ? map.store_phone : '+91 93255 85754',
       whatsapp: (map.store_whatsapp && map.store_whatsapp !== '+91 98220 12345') ? map.store_whatsapp : '+91 93255 85754',
       email: map.store_email || 'orders@swaradasareecenter.com',
@@ -258,6 +259,10 @@ const getAdminSettings = catchAsync(async (req, res) => {
     map.store_logo_url = sanitizeUploadUrl(map.store_logo_url);
   }
 
+  if (map.store_favicon_url) {
+    map.store_favicon_url = sanitizeUploadUrl(map.store_favicon_url);
+  }
+
   if (!map.nav_menus) {
     map.nav_menus = JSON.stringify(DEFAULT_MENUS);
   }
@@ -302,6 +307,44 @@ const getAdminSettings = catchAsync(async (req, res) => {
  */
 const updateSettings = catchAsync(async (req, res) => {
   const updates = req.body;
+
+  if (updates.store_favicon_url) {
+    updates.store_favicon_url = sanitizeUploadUrl(updates.store_favicon_url);
+    try {
+      const cleanPath = updates.store_favicon_url.replace(/^https?:\/\/[^/]+(\/uploads\/)/i, '$1');
+      const filename = path.basename(cleanPath.split('?')[0]);
+      const sourceUploadPath = findUploadedFile(filename) || path.join(__dirname, '../../uploads', filename);
+
+      if (fs.existsSync(sourceUploadPath)) {
+        // Mirror custom favicon to all web icon targets
+        const targets = [
+          path.join(__dirname, '../../../public_html/favicon.png'),
+          path.join(__dirname, '../../../public_html/favicon.ico'),
+          path.join(__dirname, '../../../public_html/apple-touch-icon.png'),
+          path.join(__dirname, '../../client/public/favicon.png'),
+          path.join(__dirname, '../../client/public/favicon.ico'),
+          path.join(__dirname, '../../client/public/apple-touch-icon.png'),
+          path.join(__dirname, '../../client/dist/favicon.png'),
+          path.join(__dirname, '../../client/dist/favicon.ico'),
+          path.join(__dirname, '../../client/dist/apple-touch-icon.png'),
+          path.join(__dirname, '../public/favicon.png'),
+          path.join(__dirname, '../public/favicon.ico'),
+          path.join(__dirname, '../public/apple-touch-icon.png'),
+        ];
+
+        targets.forEach((targetPath) => {
+          try {
+            const dir = path.dirname(targetPath);
+            if (fs.existsSync(dir)) {
+              fs.copyFileSync(sourceUploadPath, targetPath);
+            }
+          } catch (e) {}
+        });
+      }
+    } catch (err) {
+      console.warn('Could not mirror custom favicon:', err.message);
+    }
+  }
 
   if (updates.store_logo_url) {
     updates.store_logo_url = sanitizeUploadUrl(updates.store_logo_url);
@@ -368,6 +411,10 @@ const updateSettings = catchAsync(async (req, res) => {
 
   if (map.store_logo_url) {
     map.store_logo_url = sanitizeUploadUrl(map.store_logo_url);
+  }
+
+  if (map.store_favicon_url) {
+    map.store_favicon_url = sanitizeUploadUrl(map.store_favicon_url);
   }
 
   res.json({
