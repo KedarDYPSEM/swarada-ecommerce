@@ -7,6 +7,10 @@ const fs = require('fs');
  * On local / VPS: project root
  */
 function getDomainRootDir() {
+  const norm = __dirname.replace(/\\/g, '/');
+  if (norm.includes('/hbuilds/')) {
+    return norm.split('/hbuilds/')[0];
+  }
   let curr = __dirname;
   for (let i = 0; i < 10; i++) {
     if (
@@ -44,6 +48,7 @@ try {
   if (!fs.existsSync(PERSISTENT_UPLOAD_DIR)) {
     fs.mkdirSync(PERSISTENT_UPLOAD_DIR, { recursive: true });
   }
+  fs.chmodSync(PERSISTENT_UPLOAD_DIR, 0o777);
 } catch (e) {}
 
 if (PUBLIC_HTML_UPLOAD_DIR) {
@@ -51,6 +56,7 @@ if (PUBLIC_HTML_UPLOAD_DIR) {
     if (!fs.existsSync(PUBLIC_HTML_UPLOAD_DIR)) {
       fs.mkdirSync(PUBLIC_HTML_UPLOAD_DIR, { recursive: true });
     }
+    fs.chmodSync(PUBLIC_HTML_UPLOAD_DIR, 0o777);
   } catch (e) {}
 }
 
