@@ -291,7 +291,7 @@ const searchProducts = async (term, limit = 8) => {
   const cleanTerm = term.trim();
 
   // 1. Search matching categories
-  const categories = await prisma.category.findMany({
+  const categoriesRaw = await prisma.category.findMany({
     where: {
       isActive: true,
       name: { contains: cleanTerm },
@@ -303,10 +303,20 @@ const searchProducts = async (term, limit = 8) => {
       slug: true,
       imageUrl: true,
       _count: {
-        select: { products: true },
+        select: { productCategories: true },
       },
     },
   });
+
+  const categories = categoriesRaw.map((cat) => ({
+    id: cat.id,
+    name: cat.name,
+    slug: cat.slug,
+    imageUrl: cat.imageUrl,
+    _count: {
+      products: cat._count?.productCategories || 0,
+    },
+  }));
 
   // 2. Search products (by SKU, name, fabric, colour, description, or category/variant match)
   const products = await prisma.product.findMany({
