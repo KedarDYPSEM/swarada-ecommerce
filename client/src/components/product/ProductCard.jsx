@@ -176,10 +176,12 @@ export const ProductCard = ({ product }) => {
         {/* Product Content Details */}
         <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-3">
           <div>
-            <div className="flex items-center justify-between text-[11px] text-[#D4AF37] uppercase tracking-wider font-semibold mb-1 font-royal">
-              <span>{product.fabric || 'Pure Silk Handloom'}</span>
-              {product.colour && <span className="text-neutral-400 font-normal font-sans">{product.colour}</span>}
-            </div>
+            {(product.fabric || product.colour) ? (
+              <div className="flex items-center justify-between text-[11px] text-[#D4AF37] uppercase tracking-wider font-semibold mb-1 font-royal">
+                <span>{product.fabric || ''}</span>
+                {product.colour && <span className="text-neutral-400 font-normal font-sans">{product.colour}</span>}
+              </div>
+            ) : null}
 
             <Link to={`/product/${product.slug}`} className="block group-hover:text-[#641B32] transition-colors">
               <h3 className="text-sm font-semibold text-[#1E1719] line-clamp-2 leading-snug">
