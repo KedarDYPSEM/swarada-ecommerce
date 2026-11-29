@@ -134,6 +134,7 @@ const getProducts = async (query = {}) => {
             },
           },
         },
+        attributes: true,
       },
     }),
     prisma.product.count({ where }),

@@ -29,6 +29,7 @@ export const ProductForm = () => {
   const [videoUploading, setVideoUploading] = useState(false);
   const [categories, setCategories] = useState([]);
   const [error, setError] = useState(null);
+  const [newLabelInput, setNewLabelInput] = useState('');
 
   // Form State
   const [formData, setFormData] = useState({
@@ -54,6 +55,8 @@ export const ProductForm = () => {
     zariType: '',
     includesBlouse: true,
     isHandloom: true,
+    handloomCertification: 'Yes (Authentic Handloom)',
+    customLabels: ['✦ Pure Handloom'],
     isFeatured: false,
     isActive: true,
     videoUrl: '',
@@ -94,6 +97,24 @@ export const ProductForm = () => {
               if (a && a.name) attrMap[a.name] = a.value;
             });
 
+            let loadedLabels = [];
+            if (attrMap['Custom Badges']) {
+              try {
+                const parsed = JSON.parse(attrMap['Custom Badges']);
+                if (Array.isArray(parsed)) loadedLabels = parsed.filter(Boolean);
+              } catch (e) {}
+            }
+            if (loadedLabels.length === 0) {
+              (p.attributes || []).forEach((a) => {
+                if (a && a.name === 'Badge Label' && a.value && !loadedLabels.includes(a.value.trim())) {
+                  loadedLabels.push(a.value.trim());
+                }
+              });
+            }
+            if (loadedLabels.length === 0 && (attrMap['Handloom Certified']?.includes('Yes') || p.isHandloom)) {
+              loadedLabels = ['✦ Pure Handloom'];
+            }
+
             setFormData({
               name: p.name || '',
               slug: p.slug || '',
@@ -117,6 +138,8 @@ export const ProductForm = () => {
               zariType: attrMap['Zari Quality'] || attrMap['Zari Type'] || p.zariType || '',
               includesBlouse: Boolean(p.includesBlouse),
               isHandloom: attrMap['Handloom Certified'] ? attrMap['Handloom Certified'].includes('Yes') : Boolean(p.isHandloom),
+              handloomCertification: attrMap['Handloom Certified'] || (p.isHandloom ? 'Yes (Authentic Handloom)' : 'Powerloom / Mill'),
+              customLabels: loadedLabels,
               isFeatured: Boolean(p.isFeatured),
               isActive: Boolean(p.isActive),
               videoUrl: p.videoUrl || '',
@@ -296,7 +319,21 @@ export const ProductForm = () => {
       if (formData.weaveType?.trim()) attributes.push({ name: 'Weave Type', value: formData.weaveType.trim() });
       if (formData.zariType?.trim()) attributes.push({ name: 'Zari Quality', value: formData.zariType.trim() });
       if (formData.occasion?.trim()) attributes.push({ name: 'Occasion', value: formData.occasion.trim() });
-      if (formData.isHandloom !== undefined) attributes.push({ name: 'Handloom Certified', value: formData.isHandloom ? 'Yes (Authentic Handloom)' : 'Powerloom / Mill' });
+      if (formData.handloomCertification?.trim()) {
+        attributes.push({ name: 'Handloom Certified', value: formData.handloomCertification.trim() });
+      } else if (formData.isHandloom !== undefined) {
+        attributes.push({ name: 'Handloom Certified', value: formData.isHandloom ? 'Yes (Authentic Handloom)' : 'Powerloom / Mill' });
+      }
+
+      // Save custom badge labels
+      if (Array.isArray(formData.customLabels) && formData.customLabels.length > 0) {
+        attributes.push({ name: 'Custom Badges', value: JSON.stringify(formData.customLabels) });
+        formData.customLabels.forEach((lbl) => {
+          if (lbl && lbl.trim()) {
+            attributes.push({ name: 'Badge Label', value: lbl.trim() });
+          }
+        });
+      }
 
       const payload = {
         ...formData,
@@ -1013,6 +1050,199 @@ export const ProductForm = () => {
               ))}
             </div>
           )}
+        </div>
+
+        {/* Product Badges & Trust Labels (Image Overlay Badges) */}
+        <div className="bg-white p-5 rounded-lg border border-neutral-200 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-neutral-100 pb-3">
+            <div>
+              <h2 className="text-sm font-heading font-bold text-[#292323] flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-[#D4AF37]" />
+                5. Product Badges & Custom Overlay Labels
+              </h2>
+              <p className="text-xs text-neutral-500 mt-0.5">
+                Customize the luxury golden badge labels (e.g. &ldquo;✦ Pure Handloom&rdquo;, &ldquo;✦ Silk Mark Certified&rdquo;) displayed over the product image and catalog cards.
+              </p>
+            </div>
+            <span className="self-start sm:self-auto text-xs bg-amber-50 text-[#85581A] px-2.5 py-1 rounded-full font-semibold border border-amber-200/60">
+              {formData.customLabels?.length || 0} Badges Active
+            </span>
+          </div>
+
+          {/* Active Badges List */}
+          <div>
+            <label className="block text-xs font-semibold text-neutral-700 mb-2">
+              Active Badges Displayed on Saree:
+            </label>
+            {formData.customLabels && formData.customLabels.length > 0 ? (
+              <div className="flex flex-wrap gap-2 p-3 bg-neutral-50/80 rounded-lg border border-neutral-200/70">
+                {formData.customLabels.map((lbl, idx) => (
+                  <span
+                    key={idx}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-gradient-to-r from-[#D4AF37] to-[#B89230] text-[#1E1719] text-xs font-bold uppercase tracking-wider rounded-full shadow-xs border border-amber-300/50"
+                  >
+                    <span>{lbl}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updated = formData.customLabels.filter((_, i) => i !== idx);
+                        setFormData({
+                          ...formData,
+                          customLabels: updated,
+                          isHandloom: updated.some((l) => l.toLowerCase().includes('handloom')),
+                        });
+                      }}
+                      className="w-4 h-4 rounded-full bg-black/15 hover:bg-black/30 flex items-center justify-center text-[11px] leading-none transition-colors cursor-pointer"
+                      title="Remove label"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <div className="p-3 bg-neutral-50 rounded-lg border border-dashed border-neutral-300 text-xs text-neutral-500 italic">
+                No badges active. The product image will display cleanly without overlay badges.
+              </div>
+            )}
+          </div>
+
+          {/* Add Custom Badge Input */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-neutral-700">
+              Add Custom Badge Text:
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newLabelInput}
+                onChange={(e) => setNewLabelInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (newLabelInput.trim()) {
+                      const text = newLabelInput.trim();
+                      const current = formData.customLabels || [];
+                      if (!current.includes(text)) {
+                        const updated = [...current, text];
+                        setFormData({
+                          ...formData,
+                          customLabels: updated,
+                          isHandloom: updated.some((l) => l.toLowerCase().includes('handloom')),
+                        });
+                      }
+                      setNewLabelInput('');
+                    }
+                  }
+                }}
+                placeholder="Type any label e.g., '✦ Powerloom Special', '✦ Tested Zari', '✦ Semi Paithani'..."
+                className="flex-1 px-3 py-2 text-xs border border-neutral-300 rounded focus:ring-1 focus:ring-[#641B32] focus:border-[#641B32]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (newLabelInput.trim()) {
+                    const text = newLabelInput.trim();
+                    const current = formData.customLabels || [];
+                    if (!current.includes(text)) {
+                      const updated = [...current, text];
+                      setFormData({
+                        ...formData,
+                        customLabels: updated,
+                        isHandloom: updated.some((l) => l.toLowerCase().includes('handloom')),
+                      });
+                    }
+                    setNewLabelInput('');
+                  }
+                }}
+                className="px-4 py-2 bg-[#641B32] hover:bg-[#4E1325] text-white text-xs font-bold rounded shadow-xs transition-colors cursor-pointer"
+              >
+                + Add Label
+              </button>
+            </div>
+          </div>
+
+          {/* 1-Click Preset Badges */}
+          <div>
+            <label className="block text-xs font-semibold text-neutral-600 mb-1.5">
+              Popular 1-Click Preset Badges (Click to toggle):
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                '✦ Pure Handloom',
+                '✦ Silk Mark Certified',
+                '✦ Authentic Yeola Paithani',
+                '✦ Handwoven Heritage',
+                '✦ 100% Pure Silk',
+                '✦ Tested Gold Zari',
+                '✦ Traditional Nauvari',
+                '✦ Bestseller Saree',
+                '✦ Limited Edition',
+                '✦ Festive Special',
+                '✦ Powerloom / Mill Weave',
+              ].map((preset) => {
+                const isActive = (formData.customLabels || []).includes(preset);
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      const current = formData.customLabels || [];
+                      let updated;
+                      if (isActive) {
+                        updated = current.filter((l) => l !== preset);
+                      } else {
+                        updated = [...current, preset];
+                      }
+                      setFormData({
+                        ...formData,
+                        customLabels: updated,
+                        isHandloom: updated.some((l) => l.toLowerCase().includes('handloom')),
+                      });
+                    }}
+                    className={`px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer border ${
+                      isActive
+                        ? 'bg-[#641B32] text-white border-[#641B32] shadow-xs'
+                        : 'bg-white hover:bg-neutral-100 text-neutral-700 border-neutral-200'
+                    }`}
+                  >
+                    {isActive ? `✓ ${preset}` : `+ ${preset}`}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Handloom Certification Specification Table Control */}
+          <div className="pt-3 border-t border-neutral-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block font-semibold text-neutral-700 text-xs mb-1">
+                Handloom Certified (in Specification Table)
+              </label>
+              <select
+                value={formData.handloomCertification || 'Yes (Authentic Handloom)'}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const isH = val.includes('Yes');
+                  setFormData({
+                    ...formData,
+                    handloomCertification: val,
+                    isHandloom: isH,
+                  });
+                }}
+                className="w-full px-3 py-1.5 text-xs border border-neutral-200 rounded focus:ring-1 focus:ring-[#641B32]"
+              >
+                <option value="Yes (Authentic Handloom)">Yes (Authentic Handloom)</option>
+                <option value="Powerloom / Mill">Powerloom / Mill</option>
+                <option value="Semi-Handloom Weave">Semi-Handloom Weave</option>
+                <option value="Artisanal Handcrafted">Artisanal Handcrafted</option>
+                <option value="Jacquard Machine Weave">Jacquard Machine Weave</option>
+              </select>
+              <p className="text-[11px] text-neutral-400 mt-1">
+                Controls the &ldquo;Handloom Certified&rdquo; text shown in the specifications grid.
+              </p>
+            </div>
+          </div>
         </div>
 
         {/* Toggles & Visibility */}

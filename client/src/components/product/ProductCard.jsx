@@ -14,6 +14,39 @@ export const ProductCard = ({ product }) => {
 
   const discount = calculateDiscount(product.mrp, product.sellingPrice);
   const isOutOfStock = (product.stockQuantity || 0) <= 0;
+
+  // Extract custom badges configured by admin
+  const customBadges = (() => {
+    const badges = [];
+    const jsonAttr = (product.attributes || []).find((a) => a.name === 'Custom Badges');
+    if (jsonAttr?.value) {
+      try {
+        const parsed = JSON.parse(jsonAttr.value);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((b) => {
+            if (b && typeof b === 'string' && !badges.includes(b.trim())) {
+              badges.push(b.trim());
+            }
+          });
+        }
+      } catch (e) {}
+    }
+    (product.attributes || []).forEach((a) => {
+      if (a && a.name === 'Badge Label' && a.value && !badges.includes(a.value.trim())) {
+        badges.push(a.value.trim());
+      }
+    });
+    if (badges.length === 0) {
+      const handloomAttr = (product.attributes || []).find((a) => a.name === 'Handloom Certified');
+      if (handloomAttr && handloomAttr.value?.toLowerCase().includes('yes')) {
+        badges.push('✦ Pure Handloom');
+      } else if (product.isHandloom) {
+        badges.push('✦ Pure Handloom');
+      }
+    }
+    return badges;
+  })();
+
   const primaryImage =
     product.images?.find((img) => img.isPrimary)?.url ||
     product.images?.[0]?.url ||
@@ -80,6 +113,15 @@ export const ProductCard = ({ product }) => {
                     Best Seller
                   </span>
                 )}
+                {/* Custom Badges configured by Admin */}
+                {customBadges.slice(0, 2).map((b, i) => (
+                  <span
+                    key={i}
+                    className="bg-gradient-to-r from-[#D4AF37] to-[#AA7C11] text-[#1E1719] text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full shadow-xs border border-amber-200/40"
+                  >
+                    {b.startsWith('✦') || b.startsWith('★') || b.startsWith('✔') ? b : `✦ ${b}`}
+                  </span>
+                ))}
                 {discount > 0 && (
                   <span className="bg-emerald-700 text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full shadow-xs">
                     {discount}% Off
