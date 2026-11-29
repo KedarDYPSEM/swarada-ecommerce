@@ -127,6 +127,17 @@ const getProducts = async (query = {}) => {
         images: {
           orderBy: { displayOrder: 'asc' },
         },
+        variants: {
+          where: { isActive: true },
+          select: {
+            id: true,
+            variantName: true,
+            variantValue: true,
+            colorCode: true,
+            imageUrl: true,
+            stockQuantity: true,
+          },
+        },
         categories: {
           include: {
             category: {

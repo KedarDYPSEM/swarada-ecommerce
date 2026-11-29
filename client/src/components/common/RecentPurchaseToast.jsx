@@ -53,26 +53,63 @@ export const RecentPurchaseToast = () => {
   const [products, setProducts] = useState(FALLBACK_PRODUCTS);
   const [dismissed, setDismissed] = useState(false);
 
-  // Fetch real products from store catalog
+  // Fetch real products from store catalog and harvest photos from variants and product gallery
   useEffect(() => {
     let isMounted = true;
     const fetchCatalog = async () => {
       try {
-        const res = await fetch('/api/products?limit=20');
+        const res = await fetch('/api/products?limit=25');
         if (res.ok) {
           const json = await res.json();
           if (json?.data?.products && json.data.products.length > 0) {
-            const list = json.data.products.map((p) => {
-              const primaryImg = p.images?.find((img) => img.isPrimary)?.url || p.images?.[0]?.url || p.thumbnailUrl;
-              return {
-                id: p.id,
-                title: p.title,
-                slug: p.slug,
-                price: parseFloat(p.price) || 2499,
-                imageUrl: primaryImg || FALLBACK_PRODUCTS[0].imageUrl,
-              };
+            const list = [];
+            json.data.products.forEach((p) => {
+              const productName = p.name || p.title || 'Handcrafted Saree';
+              const productPrice = parseFloat(p.sellingPrice || p.price) || 750;
+
+              // 1. Photos from variants (specific color / design photos)
+              if (Array.isArray(p.variants) && p.variants.length > 0) {
+                p.variants.forEach((v) => {
+                  if (v.imageUrl) {
+                    list.push({
+                      id: `${p.id}-var-${v.id}`,
+                      title: `${productName}${v.variantValue ? ` (${v.variantValue})` : ''}`,
+                      slug: `${p.slug}?variant=${v.id}`,
+                      price: productPrice,
+                      imageUrl: v.imageUrl,
+                      colorCode: v.colorCode,
+                    });
+                  }
+                });
+              }
+
+              // 2. Photos from product gallery
+              if (Array.isArray(p.images) && p.images.length > 0) {
+                p.images.forEach((img, idx) => {
+                  if (img.url) {
+                    list.push({
+                      id: `${p.id}-img-${idx}`,
+                      title: productName,
+                      slug: p.slug,
+                      price: productPrice,
+                      imageUrl: img.url,
+                    });
+                  }
+                });
+              } else if (p.thumbnailUrl) {
+                list.push({
+                  id: p.id,
+                  title: productName,
+                  slug: p.slug,
+                  price: productPrice,
+                  imageUrl: p.thumbnailUrl,
+                });
+              }
             });
-            if (isMounted) setProducts(list);
+
+            if (isMounted && list.length > 0) {
+              setProducts(list);
+            }
           }
         }
       } catch (e) {
@@ -167,8 +204,14 @@ export const RecentPurchaseToast = () => {
 
           {/* Info */}
           <div className="flex-1 min-w-0 pr-1">
-            <h5 className="font-heading text-xs font-bold text-[#1E1719] truncate group-hover:text-[#641B32] transition-colors">
-              {currentEvent.product.title}
+            <h5 className="font-heading text-xs font-bold text-[#1E1719] truncate group-hover:text-[#641B32] transition-colors flex items-center gap-1.5">
+              {currentEvent.product.colorCode && (
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/20"
+                  style={{ backgroundColor: currentEvent.product.colorCode }}
+                />
+              )}
+              <span className="truncate">{currentEvent.product.title}</span>
             </h5>
 
             <div className="flex items-center space-x-1 text-[11px] text-neutral-500 mt-0.5">
