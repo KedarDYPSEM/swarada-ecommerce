@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Video, ExternalLink, MessageCircle, Sparkles, Radio } from 'lucide-react';
+import { Video, ExternalLink, MessageCircle, Sparkles, Radio, Play } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
 
 export const YouTubeLiveSection = () => {
   const { settings } = useSettings();
   const [liveData, setLiveData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
 
   const channelUrl = settings?.youtubeChannelUrl || 'https://www.youtube.com/@swaradasareecentre776/';
   const channelId = settings?.youtubeChannelId || 'UCOTYLwpl0sy46Tjkvm9OrYQ';
@@ -35,19 +36,28 @@ export const YouTubeLiveSection = () => {
     };
   }, [channelId]);
 
-  // Determine which embed URL to show:
-  // 1. Custom livestream or video URL set in admin settings
-  // 2. Official channel livestream embed
-  // 3. Channel's latest uploaded video / broadcast
-  let embedUrl = `https://www.youtube-nocookie.com/embed/live_stream?channel=${channelId}&autoplay=0`;
+  // Determine active video ID
+  let videoId = 'DMpPc_Uq5ms';
   if (customLiveUrl) {
     const match = customLiveUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|live\/))([a-zA-Z0-9_-]{11})/);
     if (match && match[1]) {
-      embedUrl = `https://www.youtube-nocookie.com/embed/${match[1]}?autoplay=0&rel=0`;
+      videoId = match[1];
     }
   } else if (liveData?.latestVideoId) {
-    embedUrl = `https://www.youtube-nocookie.com/embed/${liveData.latestVideoId}?autoplay=0&rel=0`;
+    videoId = liveData.latestVideoId;
   }
+
+  // Clean raw HTML entities from YouTube RSS title
+  const cleanTitle = (liveData?.latestTitle || 'Daily Pure Silk Saree Exhibition')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+
+  const thumbnailUrl = liveData?.thumbnailUrl || `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+  const embedUrl = `https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1`;
+  const youtubeVideoLink = `https://www.youtube.com/watch?v=${videoId}`;
 
   const whatsappMessage = encodeURIComponent(
     'Namaste Swarada Saree Center! I am watching your YouTube live showcase and would like to know availability & prices of today’s featured sarees.'
@@ -80,24 +90,59 @@ export const YouTubeLiveSection = () => {
 
         {/* Video Player & Live Details Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          {/* Main 16:9 Video Embed Card */}
+          {/* Main 16:9 Video Player / Thumbnail Card */}
           <div className="lg:col-span-8">
             <div className="relative rounded-3xl overflow-hidden border-2 border-[#D4AF37]/50 shadow-2xl bg-black aspect-video group">
-              <iframe
-                src={embedUrl}
-                title="Swarada Saree Center YouTube Live Broadcast"
-                className="w-full h-full border-0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                allowFullScreen
-              />
+              {isPlaying ? (
+                <iframe
+                  src={embedUrl}
+                  title={cleanTitle}
+                  className="w-full h-full border-0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allowFullScreen
+                />
+              ) : (
+                <div
+                  onClick={() => setIsPlaying(true)}
+                  className="relative w-full h-full cursor-pointer group flex items-center justify-center overflow-hidden"
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Play YouTube Live Showcase"
+                >
+                  {/* YouTube Video Thumbnail */}
+                  <img
+                    src={thumbnailUrl}
+                    alt={cleanTitle}
+                    className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                    onError={(e) => {
+                      if (!e.target.dataset.triedFallback) {
+                        e.target.dataset.triedFallback = 'true';
+                        e.target.src = `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+                      }
+                    }}
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/40 group-hover:bg-black/20 transition-colors duration-300" />
 
-              {/* Floating Top Pill */}
-              <div className="absolute top-4 left-4 z-20 pointer-events-none">
-                <span className="inline-flex items-center space-x-1.5 bg-red-600/90 text-white text-[11px] font-bold px-3 py-1 rounded-full shadow-lg backdrop-blur-xs">
-                  <span className="w-2 h-2 rounded-full bg-white animate-ping" />
-                  <span>@swaradasareecentre776</span>
-                </span>
-              </div>
+                  {/* Pulsing Play Button */}
+                  <div className="relative z-10 flex flex-col items-center space-y-3">
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-red-600/95 text-white flex items-center justify-center shadow-2xl group-hover:scale-110 group-hover:bg-red-600 transition-all duration-300 border-2 border-[#D4AF37]/80 group-hover:border-[#D4AF37]">
+                      <Play className="w-8 h-8 sm:w-10 sm:h-10 text-white fill-current translate-x-0.5" />
+                    </div>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-widest uppercase text-[#F3E2B8] bg-black/70 px-4 py-1.5 rounded-full border border-[#D4AF37]/40 backdrop-blur-md shadow-lg group-hover:border-[#D4AF37] transition-colors">
+                      Click to Watch Showcase
+                    </span>
+                  </div>
+
+                  {/* Floating Top Pill */}
+                  <div className="absolute top-4 left-4 z-20 pointer-events-none">
+                    <span className="inline-flex items-center space-x-1.5 bg-red-600/90 text-white text-[11px] font-bold px-3 py-1 rounded-full shadow-lg backdrop-blur-xs">
+                      <span className="w-2 h-2 rounded-full bg-white animate-ping" />
+                      <span>@swaradasareecentre776</span>
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -106,7 +151,7 @@ export const YouTubeLiveSection = () => {
             <div className="bg-white/5 border border-white/10 backdrop-blur-md rounded-3xl p-6 sm:p-8 space-y-6">
               <div>
                 <h3 className="text-xl sm:text-2xl font-heading font-bold text-white leading-snug">
-                  {liveData?.latestTitle || 'Daily Pure Silk Saree Exhibition'}
+                  {cleanTitle}
                 </h3>
                 <p className="text-xs text-neutral-400 mt-2 font-light leading-relaxed">
                   Liked a saree on the live video? Note the design or take a screenshot and message us instantly on WhatsApp to reserve your exclusive piece.
@@ -125,7 +170,7 @@ export const YouTubeLiveSection = () => {
                 </a>
 
                 <a
-                  href={`${channelUrl}/live`}
+                  href={youtubeVideoLink}
                   target="_blank"
                   rel="noreferrer"
                   className="w-full flex items-center justify-center space-x-2.5 bg-[#641B32] hover:bg-[#851C3B] border border-[#D4AF37]/50 text-[#F3E2B8] font-semibold py-3.5 px-6 rounded-xl transition-all duration-300 shadow-md text-xs sm:text-sm"

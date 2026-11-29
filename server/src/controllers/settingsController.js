@@ -195,15 +195,22 @@ const getYouTubeLiveInfo = catchAsync(async (req, res) => {
     const videoMatches = [...xml.matchAll(/<yt:videoId>([^<]+)<\/yt:videoId>/g)];
     const titleMatches = [...xml.matchAll(/<title>([^<]+)<\/title>/g)];
 
-    const latestVideoId = videoMatches.length > 0 ? videoMatches[0][1] : 'ztDEvXrLaR4';
-    const latestTitle = titleMatches.length > 1 ? titleMatches[1][1] : 'Latest Live Showcase';
+    const latestVideoId = videoMatches.length > 0 ? videoMatches[0][1] : 'DMpPc_Uq5ms';
+    const rawTitle = titleMatches.length > 1 ? titleMatches[1][1] : 'Latest Live Showcase';
+    const latestTitle = rawTitle
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'");
 
     const result = {
       channelId,
       latestVideoId,
       latestTitle,
-      liveEmbedUrl: `https://www.youtube-nocookie.com/embed/live_stream?channel=${channelId}`,
-      videoEmbedUrl: `https://www.youtube-nocookie.com/embed/${latestVideoId}`,
+      thumbnailUrl: `https://img.youtube.com/vi/${latestVideoId}/hqdefault.jpg`,
+      liveEmbedUrl: `https://www.youtube.com/embed/${latestVideoId}`,
+      videoEmbedUrl: `https://www.youtube.com/embed/${latestVideoId}`,
       channelUrl: 'https://www.youtube.com/@swaradasareecentre776/',
       isLiveConfigured: true,
     };
@@ -221,10 +228,11 @@ const getYouTubeLiveInfo = catchAsync(async (req, res) => {
     console.warn('Failed to fetch YouTube RSS, using fallback:', err.message);
     const fallback = {
       channelId,
-      latestVideoId: 'ztDEvXrLaR4',
+      latestVideoId: 'DMpPc_Uq5ms',
       latestTitle: 'Swarada Saree Center Live Showcase',
-      liveEmbedUrl: `https://www.youtube-nocookie.com/embed/live_stream?channel=${channelId}`,
-      videoEmbedUrl: 'https://www.youtube-nocookie.com/embed/ztDEvXrLaR4',
+      thumbnailUrl: 'https://img.youtube.com/vi/DMpPc_Uq5ms/hqdefault.jpg',
+      liveEmbedUrl: 'https://www.youtube.com/embed/DMpPc_Uq5ms',
+      videoEmbedUrl: 'https://www.youtube.com/embed/DMpPc_Uq5ms',
       channelUrl: 'https://www.youtube.com/@swaradasareecentre776/',
       isLiveConfigured: true,
     };

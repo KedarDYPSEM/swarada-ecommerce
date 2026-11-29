@@ -94,6 +94,11 @@ export const SettingsProvider = ({ children }) => {
     fetchSettings();
   }, []);
 
+  // Keep browser tab title clean as requested
+  useEffect(() => {
+    document.title = settings?.storeName || 'Swarada Saree Center';
+  }, [settings?.storeName]);
+
   // Dynamically synchronize favicon with logo uploaded from Admin Panel
   useEffect(() => {
     if (settings?.logoUrl) {
