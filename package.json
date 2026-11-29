@@ -11,7 +11,7 @@
   "scripts": {
     "start": "node server.js",
     "build": "npm run build --workspace=client",
-    "postinstall": "cd server && npx prisma generate",
+    "postinstall": "npm --prefix server install --omit=dev",
     "dev:client": "npm run dev --workspace=client",
     "dev:server": "npm run dev --workspace=server",
     "dev": "concurrently -n \"SERVER,CLIENT\" -c \"magenta.bold,cyan.bold\" \"npm run dev:server\" \"npm run dev:client\"",
@@ -22,7 +22,7 @@
     "playwright-core": "^1.65.1"
   },
   "dependencies": {
-    "@prisma/client": "^6.4.1",
+    "@prisma/client": "6.4.1",
     "agent-base": "^7.1.4",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.11.0",

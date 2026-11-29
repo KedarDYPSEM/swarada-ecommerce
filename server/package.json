@@ -23,7 +23,7 @@
     "seed": "node prisma/seed.js"
   },
   "dependencies": {
-    "@prisma/client": "^6.4.1",
+    "@prisma/client": "6.4.1",
     "agent-base": "^7.1.4",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.11.0",
