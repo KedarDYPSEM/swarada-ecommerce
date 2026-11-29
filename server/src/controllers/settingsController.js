@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const prisma = require('../config/database');
 const { catchAsync } = require('../middleware/errorHandler');
+const { findUploadedFile } = require('../utils/storage');
 
 const DEFAULT_MENUS = [
   { id: 'home', name: 'Home', href: '/', active: true },
@@ -284,7 +285,7 @@ const updateSettings = catchAsync(async (req, res) => {
     try {
       const cleanPath = updates.store_logo_url.replace(/^https?:\/\/[^/]+(\/uploads\/)/i, '$1');
       const filename = path.basename(cleanPath.split('?')[0]);
-      const sourceUploadPath = path.join(__dirname, '../../uploads', filename);
+      const sourceUploadPath = findUploadedFile(filename) || path.join(__dirname, '../../uploads', filename);
 
       if (fs.existsSync(sourceUploadPath)) {
         // Automatically mirror uploaded brand logo to all favicon & apple-touch icon targets

@@ -24,21 +24,45 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 
-// ─── Static Uploads ─────────────────────────────────────
-const serverUploads = path.join(__dirname, '../uploads');
-const rootUploads = path.join(__dirname, '../../uploads');
-const publicUploads = path.join(__dirname, '../../../../public_html/uploads');
+// ─── Static Uploads & Persistent Storage ─────────────────
+const {
+  PERSISTENT_UPLOAD_DIR,
+  PUBLIC_HTML_UPLOAD_DIR,
+  LOCAL_VERSION_UPLOADS,
+  restorePreviousUploads,
+  findUploadedFile,
+} = require('./utils/storage');
 
-if (!fs.existsSync(serverUploads)) {
-  try { fs.mkdirSync(serverUploads, { recursive: true }); } catch (e) {}
+// Automatically recover any uploaded files from previous Hostinger deployments on startup
+try {
+  restorePreviousUploads();
+} catch (e) {
+  console.warn('Uploads restore notice:', e.message);
 }
-app.use('/uploads', express.static(serverUploads, { maxAge: '30d' }));
+
+// Serve from persistent shared uploads first
+if (PERSISTENT_UPLOAD_DIR && fs.existsSync(PERSISTENT_UPLOAD_DIR)) {
+  app.use('/uploads', express.static(PERSISTENT_UPLOAD_DIR, { maxAge: '30d' }));
+}
+if (PUBLIC_HTML_UPLOAD_DIR && fs.existsSync(PUBLIC_HTML_UPLOAD_DIR)) {
+  app.use('/uploads', express.static(PUBLIC_HTML_UPLOAD_DIR, { maxAge: '30d' }));
+}
+if (LOCAL_VERSION_UPLOADS && fs.existsSync(LOCAL_VERSION_UPLOADS)) {
+  app.use('/uploads', express.static(LOCAL_VERSION_UPLOADS, { maxAge: '30d' }));
+}
+const rootUploads = path.join(__dirname, '../../uploads');
 if (fs.existsSync(rootUploads)) {
   app.use('/uploads', express.static(rootUploads, { maxAge: '30d' }));
 }
-if (fs.existsSync(publicUploads)) {
-  app.use('/uploads', express.static(publicUploads, { maxAge: '30d' }));
-}
+
+// Dynamic fallback middleware: if a static file was uploaded in any previous version, find and serve it
+app.get('/uploads/:filename', (req, res, next) => {
+  const found = findUploadedFile(req.params.filename);
+  if (found) {
+    return res.sendFile(found);
+  }
+  next();
+});
 
 // ─── CORS ───────────────────────────────────────────────
 const allowedOrigins = [

@@ -2,9 +2,10 @@ const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
 const { AppError } = require('../middleware/errorHandler');
+const { PERSISTENT_UPLOAD_DIR, saveUploadFile } = require('../utils/storage');
 
 // Ensure upload directory exists and is fully writable
-const UPLOAD_DIR = path.join(__dirname, '../../uploads');
+const UPLOAD_DIR = PERSISTENT_UPLOAD_DIR;
 try {
   if (!fs.existsSync(UPLOAD_DIR)) {
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -92,18 +93,8 @@ const uploadSingle = (req, res, next) => {
     return next(new AppError('Please select an image or video file to upload.', 400));
   }
 
-  // Also mirror to public_html/uploads if public_html exists (for direct high-speed LiteSpeed serving)
-  const publicUploadDir = path.join(__dirname, '../../../../public_html/uploads');
-  if (fs.existsSync(path.dirname(publicUploadDir))) {
-    try {
-      if (!fs.existsSync(publicUploadDir)) {
-        fs.mkdirSync(publicUploadDir, { recursive: true });
-      }
-      fs.copyFileSync(req.file.path, path.join(publicUploadDir, req.file.filename));
-    } catch (e) {
-      console.warn('Could not mirror file to public_html/uploads:', e.message);
-    }
-  }
+  // Mirror and sync upload to public_html and local version directory
+  saveUploadFile(req.file.filename, req.file.path);
 
   // Use root-relative URL so it works seamlessly under HTTP, HTTPS, localhost, or reverse proxies
   const fileUrl = `/uploads/${req.file.filename}`;
@@ -130,20 +121,10 @@ const uploadMultiple = (req, res, next) => {
     return next(new AppError('Please select at least one image file to upload.', 400));
   }
 
-  // Also mirror to public_html/uploads if public_html exists
-  const publicUploadDir = path.join(__dirname, '../../../../public_html/uploads');
-  if (fs.existsSync(path.dirname(publicUploadDir))) {
-    try {
-      if (!fs.existsSync(publicUploadDir)) {
-        fs.mkdirSync(publicUploadDir, { recursive: true });
-      }
-      req.files.forEach((f) => {
-        fs.copyFileSync(f.path, path.join(publicUploadDir, f.filename));
-      });
-    } catch (e) {
-      console.warn('Could not mirror files to public_html/uploads:', e.message);
-    }
-  }
+  // Mirror and sync uploads to public_html and local version directory
+  req.files.forEach((f) => {
+    saveUploadFile(f.filename, f.path);
+  });
 
   const files = req.files.map((f) => ({
     url: `/uploads/${f.filename}`,
