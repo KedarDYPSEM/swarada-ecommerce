@@ -7,10 +7,13 @@ const path = require('path');
 const fs = require('fs');
 const Module = require('module');
 
-// Ensure server/node_modules is included in require paths
-const serverNodeModules = path.join(__dirname, 'server/node_modules');
-if (fs.existsSync(serverNodeModules)) {
-  process.env.NODE_PATH = serverNodeModules + (process.env.NODE_PATH ? path.delimiter + process.env.NODE_PATH : '');
+// Ensure both root and server node_modules are included in require paths
+const extraPaths = [
+  path.join(__dirname, 'node_modules'),
+  path.join(__dirname, 'server/node_modules')
+].filter(fs.existsSync);
+if (extraPaths.length > 0) {
+  process.env.NODE_PATH = extraPaths.join(path.delimiter) + (process.env.NODE_PATH ? path.delimiter + process.env.NODE_PATH : '');
   Module._initPaths();
 }
 
