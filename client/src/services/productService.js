@@ -13,7 +13,7 @@ export const productService = {
 
   async searchProducts(q, limit = 8) {
     const res = await api.get('/products/search', { params: { q, limit } });
-    return res.data.data.products;
+    return res.data.data;
   },
 
   async getFilterOptions() {

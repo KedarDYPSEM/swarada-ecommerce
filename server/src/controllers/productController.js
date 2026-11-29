@@ -40,7 +40,11 @@ const searchProducts = async (req, res, next) => {
     const results = await productService.searchProducts(q, limit ? parseInt(limit, 10) : 8);
     res.status(200).json({
       status: 'success',
-      data: { products: results },
+      data: {
+        products: results.products || [],
+        categories: results.categories || [],
+        variants: results.variants || [],
+      },
     });
   } catch (err) {
     next(err);

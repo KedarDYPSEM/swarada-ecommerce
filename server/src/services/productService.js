@@ -24,7 +24,7 @@ const getProducts = async (query = {}) => {
     };
   }
 
-  // 2. Search Filter (Name, SKU, Fabric, Colour, Description)
+  // 2. Search Filter (Name, SKU, Fabric, Colour, Description, Category, Variant)
   if (query.search) {
     const term = query.search.trim();
     where.OR = [
@@ -34,6 +34,26 @@ const getProducts = async (query = {}) => {
       { fabric: { contains: term } },
       { colour: { contains: term } },
       { description: { contains: term } },
+      {
+        categories: {
+          some: {
+            category: {
+              name: { contains: term },
+            },
+          },
+        },
+      },
+      {
+        variants: {
+          some: {
+            OR: [
+              { variantValue: { contains: term } },
+              { variantName: { contains: term } },
+              { sku: { contains: term } },
+            ],
+          },
+        },
+      },
     ];
   }
 
@@ -174,65 +194,130 @@ const getProductBySlug = async (slug) => {
     throw new AppError('Product not found or currently unavailable.', 404);
   }
 
-  // Fetch related products from same primary category
-  const primaryCategoryId = product.categories[0]?.categoryId;
+  // Fetch related products (same categories, same fabric, or trending sarees)
+  const categoryIds = (product.categories || []).map((c) => c.categoryId).filter(Boolean);
+  const excludeIds = [product.id];
   let relatedProducts = [];
-  if (primaryCategoryId) {
+
+  // 1. Primary: Products in any of the same categories
+  if (categoryIds.length > 0) {
     relatedProducts = await prisma.product.findMany({
       where: {
         isActive: true,
-        id: { not: product.id },
+        id: { notIn: excludeIds },
         categories: {
-          some: { categoryId: primaryCategoryId },
+          some: { categoryId: { in: categoryIds } },
         },
       },
-      take: 4,
+      take: 8,
       include: {
         images: {
           orderBy: { displayOrder: 'asc' },
         },
+        categories: {
+          include: { category: true },
+        },
+        variants: {
+          where: { isActive: true },
+        },
       },
     });
+  }
+
+  // 2. Secondary fallback: If fewer than 4, find products with same fabric or colour
+  if (relatedProducts.length < 4) {
+    const existingIds = [...excludeIds, ...relatedProducts.map((p) => p.id)];
+    const fabricOrColourMatches = await prisma.product.findMany({
+      where: {
+        isActive: true,
+        id: { notIn: existingIds },
+        OR: [
+          ...(product.fabric ? [{ fabric: product.fabric }] : []),
+          ...(product.colour ? [{ colour: product.colour }] : []),
+        ],
+      },
+      take: 8 - relatedProducts.length,
+      include: {
+        images: {
+          orderBy: { displayOrder: 'asc' },
+        },
+        categories: {
+          include: { category: true },
+        },
+        variants: {
+          where: { isActive: true },
+        },
+      },
+    });
+    relatedProducts = [...relatedProducts, ...fabricOrColourMatches];
+  }
+
+  // 3. Final fallback: If still fewer than 4, fill with other active/featured sarees
+  if (relatedProducts.length < 4) {
+    const existingIds = [...excludeIds, ...relatedProducts.map((p) => p.id)];
+    const generalFallbacks = await prisma.product.findMany({
+      where: {
+        isActive: true,
+        id: { notIn: existingIds },
+      },
+      orderBy: [{ isFeatured: 'desc' }, { isBestSeller: 'desc' }, { createdAt: 'desc' }],
+      take: 8 - relatedProducts.length,
+      include: {
+        images: {
+          orderBy: { displayOrder: 'asc' },
+        },
+        categories: {
+          include: { category: true },
+        },
+        variants: {
+          where: { isActive: true },
+        },
+      },
+    });
+    relatedProducts = [...relatedProducts, ...generalFallbacks];
   }
 
   return { product, relatedProducts };
 };
 
 /**
- * Autocomplete / Quick Search (Instant SKU & name match)
+ * Autocomplete / Quick Search (Instant Name, SKU, Category, and Variant match)
  */
 const searchProducts = async (term, limit = 8) => {
-  if (!term || !term.trim()) return [];
+  if (!term || !term.trim()) {
+    return { products: [], categories: [], variants: [] };
+  }
 
   const cleanTerm = term.trim();
 
-  // First check exact or prefix SKU match (e.g. S7B3)
-  const skuMatches = await prisma.product.findMany({
+  // 1. Search matching categories
+  const categories = await prisma.category.findMany({
     where: {
       isActive: true,
-      sku: { contains: cleanTerm },
+      name: { contains: cleanTerm },
     },
-    take: limit,
-    include: {
-      images: { where: { isPrimary: true } },
-      categories: { include: { category: true } },
+    take: 4,
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      imageUrl: true,
+      _count: {
+        select: { products: true },
+      },
     },
   });
 
-  // If SKU matches exist, return them immediately
-  if (skuMatches.length >= limit) {
-    return skuMatches;
-  }
-
-  // Otherwise search across name, fabric, and categories
-  const otherMatches = await prisma.product.findMany({
+  // 2. Search products (by SKU, name, fabric, colour, description, or category/variant match)
+  const products = await prisma.product.findMany({
     where: {
       isActive: true,
-      id: { notIn: skuMatches.map((p) => p.id) },
       OR: [
+        { sku: { contains: cleanTerm } },
         { name: { contains: cleanTerm } },
         { fabric: { contains: cleanTerm } },
         { colour: { contains: cleanTerm } },
+        { description: { contains: cleanTerm } },
         {
           categories: {
             some: {
@@ -242,16 +327,88 @@ const searchProducts = async (term, limit = 8) => {
             },
           },
         },
+        {
+          variants: {
+            some: {
+              OR: [
+                { variantValue: { contains: cleanTerm } },
+                { variantName: { contains: cleanTerm } },
+                { sku: { contains: cleanTerm } },
+              ],
+            },
+          },
+        },
       ],
     },
-    take: limit - skuMatches.length,
+    take: limit,
     include: {
-      images: { where: { isPrimary: true } },
-      categories: { include: { category: true } },
+      images: {
+        orderBy: { displayOrder: 'asc' },
+        take: 2,
+      },
+      categories: {
+        include: {
+          category: {
+            select: { id: true, name: true, slug: true },
+          },
+        },
+      },
+      variants: {
+        where: { isActive: true },
+        select: {
+          id: true,
+          variantName: true,
+          variantValue: true,
+          colorCode: true,
+          imageUrl: true,
+          sku: true,
+        },
+      },
     },
   });
 
-  return [...skuMatches, ...otherMatches];
+  // 3. Search matching color variants specifically
+  const variants = await prisma.productVariant.findMany({
+    where: {
+      isActive: true,
+      product: { isActive: true },
+      OR: [
+        { variantValue: { contains: cleanTerm } },
+        { variantName: { contains: cleanTerm } },
+        { sku: { contains: cleanTerm } },
+      ],
+    },
+    take: 6,
+    include: {
+      product: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          sellingPrice: true,
+          mrp: true,
+          images: {
+            where: { isPrimary: true },
+            take: 1,
+          },
+          categories: {
+            include: {
+              category: {
+                select: { name: true, slug: true },
+              },
+            },
+            take: 1,
+          },
+        },
+      },
+    },
+  });
+
+  return {
+    products,
+    categories,
+    variants,
+  };
 };
 
 /**

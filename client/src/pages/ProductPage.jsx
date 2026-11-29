@@ -13,6 +13,8 @@ import {
   ZoomIn,
   Video,
   Play,
+  ArrowRight,
+  Sparkles,
 } from 'lucide-react';
 import { formatPrice, calculateDiscount, getYouTubeVideoId, getYouTubeEmbedUrl } from '../lib/utils';
 import { Button } from '../components/ui/Button';
@@ -102,9 +104,19 @@ export const ProductPage = () => {
           setSelectedImage(0);
           setIsVideoActive(false);
           if (data.product.variants && data.product.variants.length > 0) {
-            // Select first in-stock variant if available, otherwise first variant
-            const firstInStock = data.product.variants.find((v) => (v.stockQuantity || 0) > 0);
-            const initialVar = firstInStock || data.product.variants[0];
+            // Check if variant was passed in URL (from search bar or variant link)
+            const queryParams = new URLSearchParams(window.location.search);
+            const variantIdQuery = queryParams.get('variant');
+            let initialVar = null;
+            if (variantIdQuery) {
+              initialVar = data.product.variants.find(
+                (v) => v.id.toString() === variantIdQuery || v.variantValue?.toLowerCase() === variantIdQuery.toLowerCase()
+              );
+            }
+            if (!initialVar) {
+              const firstInStock = data.product.variants.find((v) => (v.stockQuantity || 0) > 0);
+              initialVar = firstInStock || data.product.variants[0];
+            }
             setSelectedVariant(initialVar);
             if (initialVar?.imageUrl) {
               setActiveImageOverride(initialVar.imageUrl);
@@ -1047,24 +1059,50 @@ export const ProductPage = () => {
           </div>
         )}
 
-        {/* Related Products Recommendation */}
+        {/* ─── Similar & Relevant Royal Creations ────────────────── */}
         {relatedProducts.length > 0 && (
-          <div className="mt-16">
-            <div className="text-center mb-8">
-              <span className="text-xs font-semibold tracking-widest uppercase text-[#D4AF37]">
-                ✦ Curated Handlooms ✦
+          <section className="mt-20 pt-14 border-t border-[#D4AF37]/25 relative">
+            {/* Ornamental Central Crest */}
+            <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#FFFDF9] px-5 py-1.5 flex items-center space-x-2 border border-[#D4AF37]/40 rounded-full shadow-xs">
+              <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span className="text-[10px] sm:text-xs font-bold tracking-widest uppercase text-[#641B32]">
+                Royal Curations
               </span>
-              <h2 className="text-2xl sm:text-3xl font-heading font-bold text-[#641B32] mt-1">
-                You May Also Admire
-              </h2>
-              <div className="w-16 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent mx-auto mt-2.5" />
+              <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
+
+            {/* Header with Title and Optional Category Link */}
+            <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
+              <div>
+                <span className="text-xs font-serif italic text-[#851C3B] block">
+                  Crafted by Master Weavers in Kolhapur & Yeola
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-heading font-bold text-[#1E1719] mt-1">
+                  Similar & Complementary Sarees
+                </h2>
+                <p className="text-xs sm:text-sm text-neutral-500 mt-1 max-w-xl">
+                  Discovered from our royal vaults, featuring matching silk drapes, fine zari borders, and authentic heritage weaves.
+                </p>
+              </div>
+
+              {product.categories?.[0]?.category && (
+                <Link
+                  to={`/shop?category=${product.categories[0].category.slug}`}
+                  className="inline-flex items-center space-x-1.5 text-xs font-bold text-[#641B32] hover:text-[#D4AF37] transition-colors group shrink-0"
+                >
+                  <span>Explore all in {product.categories[0].category.name}</span>
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                </Link>
+              )}
+            </div>
+
+            {/* Product Cards Grid */}
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
               {relatedProducts.map((p) => (
                 <ProductCard key={p.id} product={p} />
               ))}
             </div>
-          </div>
+          </section>
         )}
       </div>
     </div>
