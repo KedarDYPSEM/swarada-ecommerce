@@ -90,7 +90,9 @@ export const SettingsManager = () => {
   // Top Announcement Bar & Trust Badges
   const [announcementSettings, setAnnouncementSettings] = useState({
     enabled: true,
-    text: '• NEW ARRIVALS • FREE SHIPPING ON ORDERS ABOVE ₹999 • 100% AUTHENTIC PRODUCTS • SECURE PAYMENTS • FLAT 10% OFF FIRST ORDER: USE SWARADA10 •',
+    text: 'Grand Festive Privilege: Free Express All-India Shipping on Orders Above ₹2,999',
+    label: 'Swarada Flagship',
+    coupon: 'FIRST10',
     ordersBase: '10000',
   });
 
@@ -219,7 +221,9 @@ export const SettingsManager = () => {
             enabled: map.announcement_bar_enabled !== 'false',
             text:
               map.announcement_text ||
-              '• NEW ARRIVALS • FREE SHIPPING ON ORDERS ABOVE ₹999 • 100% AUTHENTIC PRODUCTS • SECURE PAYMENTS • FLAT 10% OFF FIRST ORDER: USE SWARADA10 •',
+              'Grand Festive Privilege: Free Express All-India Shipping on Orders Above ₹2,999',
+            label: map.announcement_label || 'Swarada Flagship',
+            coupon: map.announcement_coupon || 'FIRST10',
             ordersBase: map.orders_delivered_base || '10000',
           });
 
@@ -361,6 +365,8 @@ export const SettingsManager = () => {
         estimated_delivery_days: shippingSettings.estimatedDeliveryDays || '3 to 5 business days',
         announcement_bar_enabled: announcementSettings.enabled ? 'true' : 'false',
         announcement_text: announcementSettings.text,
+        announcement_label: announcementSettings.label,
+        announcement_coupon: announcementSettings.coupon,
         orders_delivered_base: announcementSettings.ordersBase,
         youtube_channel_url: youtubeSettings.channelUrl,
         youtube_channel_id: youtubeSettings.channelId,
@@ -697,10 +703,10 @@ export const SettingsManager = () => {
                 <div>
                   <h3 className="font-heading font-bold text-sm text-[#641B32] flex items-center space-x-2">
                     <Volume2 className="w-4 h-4 text-[#D4AF37]" />
-                    <span>Top Scrolling Marquee Announcement Bar</span>
+                    <span>Top Announcement Bar & Header Privilege Banner</span>
                   </h3>
                   <p className="text-[11px] text-neutral-600 mt-0.5">
-                    Continuous scrolling text strip displayed at the very top of every page.
+                    Controls the burgundy top announcement strip displayed across the entire store.
                   </p>
                 </div>
 
@@ -713,24 +719,58 @@ export const SettingsManager = () => {
                     }
                     className="rounded text-[#641B32] focus:ring-[#641B32]"
                   />
-                  <span className="font-semibold text-xs text-neutral-700">Enable Marquee</span>
+                  <span className="font-semibold text-xs text-neutral-700">Enable Announcement Bar</span>
                 </label>
               </div>
 
               <div>
-                <label className="block font-semibold text-neutral-700 mb-1">Announcement Text</label>
+                <label className="block font-semibold text-neutral-700 mb-1">Announcement Offer Message</label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={announcementSettings.text}
                   onChange={(e) =>
                     setAnnouncementSettings({ ...announcementSettings, text: e.target.value })
                   }
-                  placeholder="e.g. • NEW ARRIVALS • FREE SHIPPING ON ORDERS ABOVE ₹999 • 100% AUTHENTIC PRODUCTS • SECURE PAYMENTS •"
-                  className="w-full px-3 py-2 border border-neutral-200 rounded font-mono text-xs"
+                  placeholder="e.g. Grand Festive Privilege: Free Express All-India Shipping on Orders Above ₹2,999"
+                  className="w-full px-3 py-2 border border-neutral-200 rounded font-sans text-xs focus:border-[#641B32] focus:ring-1 focus:ring-[#641B32]"
                 />
                 <p className="text-[10px] text-neutral-400 mt-1">
-                  Tip: Separate messages with bullets (•) or stars (★) for clear scrolling readability.
+                  Main promotional text shown in the center of the top bar.
                 </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-neutral-700 mb-1">Left Tag / Brand Label</label>
+                  <input
+                    type="text"
+                    value={announcementSettings.label || ''}
+                    onChange={(e) =>
+                      setAnnouncementSettings({ ...announcementSettings, label: e.target.value })
+                    }
+                    placeholder="e.g. Swarada Flagship (leave blank to hide)"
+                    className="w-full px-3 py-2 border border-neutral-200 rounded text-xs focus:border-[#641B32] focus:ring-1 focus:ring-[#641B32]"
+                  />
+                  <p className="text-[10px] text-neutral-400 mt-1">
+                    Gold highlighted text shown on the far left.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-neutral-700 mb-1">Promo Coupon Code</label>
+                  <input
+                    type="text"
+                    value={announcementSettings.coupon || ''}
+                    onChange={(e) =>
+                      setAnnouncementSettings({ ...announcementSettings, coupon: e.target.value })
+                    }
+                    placeholder="e.g. FIRST10 (leave blank to hide copy button)"
+                    className="w-full px-3 py-2 border border-neutral-200 rounded text-xs font-mono font-bold uppercase text-[#641B32] focus:border-[#641B32] focus:ring-1 focus:ring-[#641B32]"
+                  />
+                  <p className="text-[10px] text-neutral-400 mt-1">
+                    Customers can click this button to copy the code instantly to clipboard.
+                  </p>
+                </div>
               </div>
             </div>
 
