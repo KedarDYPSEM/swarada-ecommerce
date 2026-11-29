@@ -26,6 +26,7 @@ app.use(helmet({
 
 // ─── Static Uploads & Persistent Storage ─────────────────
 const {
+  domainRoot,
   PERSISTENT_UPLOAD_DIR,
   PUBLIC_HTML_UPLOAD_DIR,
   LOCAL_VERSION_UPLOADS,
