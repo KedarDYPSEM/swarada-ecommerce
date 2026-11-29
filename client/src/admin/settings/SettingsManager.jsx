@@ -25,6 +25,7 @@ import {
   Shield,
   KeyRound,
   Loader2,
+  Sparkles,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import ImageUploader from '../components/ImageUploader';
@@ -85,6 +86,12 @@ export const SettingsManager = () => {
     currency: 'INR (₹)',
     freeShippingThreshold: '2999',
     standardShippingFee: '150',
+  });
+
+  // Top Infinite Scrolling Marquee Strip
+  const [marqueeSettings, setMarqueeSettings] = useState({
+    enabled: true,
+    text: '✨ FREE ALL-INDIA EXPRESS SHIPPING ON ORDERS • 100% PURE HANDLOOM SILK • NEW FESTIVE ARRIVALS • CASH ON DELIVERY AVAILABLE',
   });
 
   // Top Announcement Bar & Trust Badges
@@ -216,6 +223,13 @@ export const SettingsManager = () => {
             freeShippingThreshold: map.free_shipping_threshold || prev.freeShippingThreshold,
             standardShippingFee: map.standard_shipping_charge || prev.standardShippingFee,
           }));
+
+          setMarqueeSettings({
+            enabled: map.marquee_enabled !== 'false',
+            text:
+              map.marquee_text ||
+              '✨ FREE ALL-INDIA EXPRESS SHIPPING ON ORDERS • 100% PURE HANDLOOM SILK • NEW FESTIVE ARRIVALS • CASH ON DELIVERY AVAILABLE',
+          });
 
           setAnnouncementSettings({
             enabled: map.announcement_bar_enabled !== 'false',
@@ -363,6 +377,8 @@ export const SettingsManager = () => {
         cod_enabled: shippingSettings.codAvailable ? 'true' : 'false',
         courier_partner: shippingSettings.courierPartner || 'Delhivery Express',
         estimated_delivery_days: shippingSettings.estimatedDeliveryDays || '3 to 5 business days',
+        marquee_enabled: marqueeSettings.enabled ? 'true' : 'false',
+        marquee_text: marqueeSettings.text,
         announcement_bar_enabled: announcementSettings.enabled ? 'true' : 'false',
         announcement_text: announcementSettings.text,
         announcement_label: announcementSettings.label,
@@ -698,6 +714,79 @@ export const SettingsManager = () => {
         {/* Tab 2: Header Marquee & Orders Counter */}
         {activeTab === 'announcement' && (
           <div className="space-y-6">
+            {/* 1. Black & Gold Infinite Scrolling Marquee Strip */}
+            <div className="p-4 bg-stone-900 text-stone-100 rounded-lg space-y-4 border border-[#D4AF37]/40 shadow-sm">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-heading font-bold text-sm text-[#F3E2B8] flex items-center space-x-2">
+                    <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+                    <span>Top Infinite Scrolling Marquee Strip</span>
+                  </h3>
+                  <p className="text-[11px] text-neutral-400 mt-0.5">
+                    Continuous infinite scrolling ticker ribbon displayed directly above the store contact bar.
+                  </p>
+                </div>
+
+                <label className="flex items-center space-x-2 cursor-pointer bg-black/40 px-3 py-1.5 rounded-full border border-[#D4AF37]/30 hover:border-[#D4AF37] transition-all">
+                  <input
+                    type="checkbox"
+                    checked={marqueeSettings.enabled}
+                    onChange={(e) =>
+                      setMarqueeSettings({ ...marqueeSettings, enabled: e.target.checked })
+                    }
+                    className="rounded text-[#D4AF37] focus:ring-[#D4AF37]"
+                  />
+                  <span className="font-semibold text-xs text-[#F3E2B8]">Enable Scrolling Marquee</span>
+                </label>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#F3E2B8] text-xs mb-1">
+                  Custom Scrolling Marquee Text
+                </label>
+                <textarea
+                  rows={2}
+                  value={marqueeSettings.text}
+                  onChange={(e) =>
+                    setMarqueeSettings({ ...marqueeSettings, text: e.target.value })
+                  }
+                  placeholder="e.g. ✨ FREE ALL-INDIA EXPRESS SHIPPING ON ORDERS • 100% PURE HANDLOOM SILK • NEW FESTIVE ARRIVALS • CASH ON DELIVERY AVAILABLE"
+                  className="w-full px-3 py-2 bg-stone-950 border border-neutral-700 rounded font-sans text-xs text-white focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]"
+                />
+                <p className="text-[10px] text-neutral-400 mt-1">
+                  Tip: Separate messages with symbols like <span className="text-[#D4AF37]">✨</span> or <span className="text-[#D4AF37]">•</span> for a continuous royal look.
+                </p>
+              </div>
+
+              {/* Live Preview Box */}
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-400 uppercase tracking-wider mb-1.5">
+                  Live Strip Preview
+                </label>
+                <div className="bg-[#0F0C0D] text-[#FAF7F2] border border-[#D4AF37]/30 rounded py-2 overflow-hidden select-none">
+                  <div className="flex w-full overflow-hidden">
+                    <div className="animate-marquee whitespace-nowrap flex items-center shrink-0">
+                      <span className="text-[11px] tracking-[0.22em] font-medium uppercase text-[#F3E2B8] mx-8 flex items-center space-x-3">
+                        <span>{marqueeSettings.text || '✨ FREE ALL-INDIA EXPRESS SHIPPING ON ORDERS • 100% PURE HANDLOOM SILK'}</span>
+                      </span>
+                      <span className="text-[11px] tracking-[0.22em] font-medium uppercase text-[#F3E2B8] mx-8 flex items-center space-x-3">
+                        <span>{marqueeSettings.text || '✨ FREE ALL-INDIA EXPRESS SHIPPING ON ORDERS • 100% PURE HANDLOOM SILK'}</span>
+                      </span>
+                    </div>
+                    <div className="animate-marquee whitespace-nowrap flex items-center shrink-0" aria-hidden="true">
+                      <span className="text-[11px] tracking-[0.22em] font-medium uppercase text-[#F3E2B8] mx-8 flex items-center space-x-3">
+                        <span>{marqueeSettings.text || '✨ FREE ALL-INDIA EXPRESS SHIPPING ON ORDERS • 100% PURE HANDLOOM SILK'}</span>
+                      </span>
+                      <span className="text-[11px] tracking-[0.22em] font-medium uppercase text-[#F3E2B8] mx-8 flex items-center space-x-3">
+                        <span>{marqueeSettings.text || '✨ FREE ALL-INDIA EXPRESS SHIPPING ON ORDERS • 100% PURE HANDLOOM SILK'}</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Burgundy Header Privilege Banner */}
             <div className="p-4 bg-amber-50/50 border border-amber-200/70 rounded-lg space-y-4">
               <div className="flex items-center justify-between">
                 <div>

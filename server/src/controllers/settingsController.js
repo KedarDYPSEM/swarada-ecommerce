@@ -123,6 +123,10 @@ const getPublicSettings = catchAsync(async (req, res) => {
           : 150,
       codEnabled: map.cod_enabled !== 'false',
       courierPartner: map.courier_partner || 'Delhivery Express',
+      marqueeEnabled: map.marquee_enabled !== 'false',
+      marqueeText:
+        map.marquee_text ||
+        '✨ FREE ALL-INDIA EXPRESS SHIPPING ON ORDERS • 100% PURE HANDLOOM SILK • NEW FESTIVE ARRIVALS • CASH ON DELIVERY AVAILABLE',
       announcementBarEnabled: map.announcement_bar_enabled !== 'false',
       announcementText: map.announcement_text || 'Grand Festive Privilege: Free Express All-India Shipping on Orders Above ₹2,999',
       announcementLabel: map.announcement_label || 'Swarada Flagship',
@@ -252,6 +256,15 @@ const getAdminSettings = catchAsync(async (req, res) => {
 
   if (!map.footer_menus) {
     map.footer_menus = JSON.stringify(DEFAULT_FOOTER_MENUS);
+  }
+
+  if (!map.marquee_text) {
+    map.marquee_text =
+      '✨ FREE ALL-INDIA EXPRESS SHIPPING ON ORDERS • 100% PURE HANDLOOM SILK • NEW FESTIVE ARRIVALS • CASH ON DELIVERY AVAILABLE';
+  }
+
+  if (!map.marquee_enabled) {
+    map.marquee_enabled = 'true';
   }
 
   if (!map.announcement_text) {
