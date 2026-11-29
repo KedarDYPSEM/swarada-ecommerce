@@ -64,6 +64,53 @@ app.get('/uploads/:filename', (req, res, next) => {
   next();
 });
 
+// Storage diagnostics endpoint
+app.get('/api/storage-debug', (req, res) => {
+  const info = {
+    cwd: process.cwd(),
+    dirname: __dirname,
+    domainRoot,
+    persistentDir: PERSISTENT_UPLOAD_DIR,
+    persistentExists: fs.existsSync(PERSISTENT_UPLOAD_DIR),
+    persistentFiles: fs.existsSync(PERSISTENT_UPLOAD_DIR) ? fs.readdirSync(PERSISTENT_UPLOAD_DIR) : [],
+    publicHtmlExists: PUBLIC_HTML_UPLOAD_DIR ? fs.existsSync(PUBLIC_HTML_UPLOAD_DIR) : false,
+    versionsFound: [],
+    searchResult: {},
+  };
+
+  const targetFiles = [
+    'swarada_IMG_2312_1795881685562_bfx0xj.jpeg',
+    'swarada_IMG_2315_1795881581667_rvrhwn.jpeg',
+    'swarada_logo1_1795871327096_891mv9.png',
+  ];
+
+  targetFiles.forEach((tf) => {
+    info.searchResult[tf] = findUploadedFile(tf);
+  });
+
+  if (domainRoot) {
+    const vDir = path.join(domainRoot, 'hbuilds', 'versions');
+    if (fs.existsSync(vDir)) {
+      try {
+        const vList = fs.readdirSync(vDir);
+        info.versionsFound = vList.map((v) => {
+          const up = path.join(vDir, v, 'nodejs', 'uploads');
+          const upServer = path.join(vDir, v, 'nodejs', 'server', 'uploads');
+          return {
+            version: v,
+            uploadsExists: fs.existsSync(up),
+            files: fs.existsSync(up) ? fs.readdirSync(up) : (fs.existsSync(upServer) ? fs.readdirSync(upServer) : []),
+          };
+        });
+      } catch (e) {
+        info.vError = e.message;
+      }
+    }
+  }
+
+  res.json(info);
+});
+
 // ─── CORS ───────────────────────────────────────────────
 const allowedOrigins = [
   process.env.CLIENT_URL,
