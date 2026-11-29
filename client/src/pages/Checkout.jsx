@@ -543,34 +543,45 @@ export const Checkout = () => {
 
                 {/* Items Preview */}
                 <div className="divide-y divide-amber-100/50 max-h-60 overflow-y-auto pr-1">
-                  {items.map((item) => (
-                    <div key={item.id} className="py-3 flex items-center space-x-3">
-                      <img
-                        src={
-                          item.product.primaryImage ||
-                          'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=200&q=80'
-                        }
-                        alt={item.product.name}
-                        className="w-12 h-16 object-cover rounded-xl border border-[#D4AF37]/20 shrink-0 shadow-2xs"
-                      />
-                      <div className="flex-1 min-w-0 text-xs">
-                        <p className="font-bold text-[#140F11] truncate">{item.product.name}</p>
-                        {item.variant && (
-                          <p className="text-[11px] text-[#641B32] font-semibold flex items-center gap-1 mt-0.5">
-                            {item.variant.colorCode && (
-                              <span
-                                className="w-2 h-2 rounded-full inline-block border border-black/20"
-                                style={{ backgroundColor: item.variant.colorCode }}
-                              />
-                            )}
-                            <span>Color: {item.variant.variantValue}</span>
-                          </p>
-                        )}
-                        <p className="text-neutral-500 mt-0.5">Qty: {item.quantity} • SKU: {item.product.sku}</p>
-                        <p className="font-bold text-[#641B32] mt-0.5">{formatPrice(item.totalPrice)}</p>
+                  {items.map((item) => {
+                    const variantImg =
+                      item.variant?.imageUrl ||
+                      item.product?.primaryImage ||
+                      item.product?.variants?.find((v) => v.imageUrl)?.imageUrl ||
+                      'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=200&q=80';
+                    const colorVal = item.variant?.variantValue || item.product?.colour;
+
+                    return (
+                      <div key={item.id} className="py-3 flex items-center space-x-3">
+                        <img
+                          src={variantImg}
+                          alt={item.product?.name || 'Saree'}
+                          className="w-12 h-16 object-cover rounded-xl border border-[#D4AF37]/20 shrink-0 shadow-2xs"
+                          onError={(e) => {
+                            if (item.product?.primaryImage && e.target.src !== item.product.primaryImage) {
+                              e.target.src = item.product.primaryImage;
+                            }
+                          }}
+                        />
+                        <div className="flex-1 min-w-0 text-xs">
+                          <p className="font-bold text-[#140F11] truncate">{item.product?.name}</p>
+                          {colorVal && (
+                            <p className="text-[11px] text-[#641B32] font-semibold flex items-center gap-1 mt-0.5">
+                              {item.variant?.colorCode && (
+                                <span
+                                  className="w-2 h-2 rounded-full inline-block border border-black/20"
+                                  style={{ backgroundColor: item.variant.colorCode }}
+                                />
+                              )}
+                              <span>Color: {colorVal}</span>
+                            </p>
+                          )}
+                          <p className="text-neutral-500 mt-0.5">Qty: {item.quantity} • SKU: {item.variant?.sku || item.product?.sku}</p>
+                          <p className="font-bold text-[#641B32] mt-0.5">{formatPrice(item.totalPrice)}</p>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Calculations */}

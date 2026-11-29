@@ -106,9 +106,19 @@ export const CartPage = () => {
                 <div key={item.id} className="py-5 sm:py-6 flex space-x-4">
                   <Link to={`/product/${item.product.slug}`} className="w-20 sm:w-24 h-28 sm:h-32 rounded-xl overflow-hidden border border-[#D4AF37]/25 shrink-0 bg-[#F7F2E7] block hover:scale-102 transition-transform shadow-2xs">
                     <img
-                      src={item.product.primaryImage || 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=300&q=80'}
-                      alt={item.product.name}
+                      src={
+                        item.variant?.imageUrl ||
+                        item.product?.primaryImage ||
+                        item.product?.variants?.find((v) => v.imageUrl)?.imageUrl ||
+                        'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=300&q=80'
+                      }
+                      alt={item.product?.name}
                       className="w-full h-full object-cover"
+                      onError={(e) => {
+                        if (item.product?.primaryImage && e.target.src !== item.product.primaryImage) {
+                          e.target.src = item.product.primaryImage;
+                        }
+                      }}
                     />
                   </Link>
 

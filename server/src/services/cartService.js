@@ -60,17 +60,26 @@ const calculateCartTotals = async (items, couponCode = null, userId = null) => {
     subtotal += itemTotal;
     totalGst += gstAmount;
 
+    // Resolve variant (either direct relation or matching variant from product.variants)
+    const matchedVariant = item.variant || (item.product.variants && item.product.variants.find((v) => v.id === item.variantId));
+    // Prioritize specific variant image, then first variant image on product, then fallback to cover image
+    const variantImageUrl =
+      matchedVariant?.imageUrl ||
+      item.variant?.imageUrl ||
+      (item.product.variants && item.product.variants.find((v) => v.imageUrl)?.imageUrl) ||
+      null;
+
     return {
       id: item.id,
       productId: item.productId,
       variantId: item.variantId,
-      variant: item.variant ? {
-        id: item.variant.id,
-        variantName: item.variant.variantName,
-        variantValue: item.variant.variantValue,
-        colorCode: item.variant.colorCode,
-        imageUrl: item.variant.imageUrl,
-        sku: item.variant.sku,
+      variant: matchedVariant ? {
+        id: matchedVariant.id,
+        variantName: matchedVariant.variantName,
+        variantValue: matchedVariant.variantValue,
+        colorCode: matchedVariant.colorCode,
+        imageUrl: matchedVariant.imageUrl,
+        sku: matchedVariant.sku,
       } : null,
       quantity: item.quantity,
       unitPrice,
@@ -83,9 +92,10 @@ const calculateCartTotals = async (items, couponCode = null, userId = null) => {
         mrp: parseFloat(item.product.mrp),
         sellingPrice: parseFloat(item.product.sellingPrice),
         fabric: item.product.fabric,
-        colour: item.variant?.variantValue || item.product.colour,
-        stockQuantity: item.variant ? item.variant.stockQuantity : item.product.stockQuantity,
-        primaryImage: item.variant?.imageUrl || item.product.images?.find((img) => img.isPrimary)?.url || item.product.images?.[0]?.url,
+        colour: matchedVariant?.variantValue || item.product.colour,
+        stockQuantity: matchedVariant ? matchedVariant.stockQuantity : item.product.stockQuantity,
+        primaryImage: variantImageUrl || item.product.images?.find((img) => img.isPrimary)?.url || item.product.images?.[0]?.url,
+        variants: item.product.variants || [],
       },
     };
   });
@@ -147,7 +157,7 @@ const getOrCreateCart = async (userId = null, sessionId = null) => {
         items: {
           include: {
             product: {
-              include: { images: true },
+              include: { images: true, variants: true },
             },
             variant: true,
           },
@@ -164,7 +174,7 @@ const getOrCreateCart = async (userId = null, sessionId = null) => {
         items: {
           include: {
             product: {
-              include: { images: true },
+              include: { images: true, variants: true },
             },
             variant: true,
           },
@@ -185,7 +195,7 @@ const getOrCreateCart = async (userId = null, sessionId = null) => {
         items: {
           include: {
             product: {
-              include: { images: true },
+              include: { images: true, variants: true },
             },
             variant: true,
           },
@@ -203,7 +213,7 @@ const getOrCreateCart = async (userId = null, sessionId = null) => {
         items: {
           include: {
             product: {
-              include: { images: true },
+              include: { images: true, variants: true },
             },
             variant: true,
           },

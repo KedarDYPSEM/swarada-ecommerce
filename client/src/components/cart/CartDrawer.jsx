@@ -131,11 +131,18 @@ export const CartDrawer = () => {
                 >
                   <img
                     src={
-                      item.product.primaryImage ||
+                      item.variant?.imageUrl ||
+                      item.product?.primaryImage ||
+                      item.product?.variants?.find((v) => v.imageUrl)?.imageUrl ||
                       'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=200&q=80'
                     }
-                    alt={item.product.name}
+                    alt={item.product?.name}
                     className="w-full h-full object-cover"
+                    onError={(e) => {
+                      if (item.product?.primaryImage && e.target.src !== item.product.primaryImage) {
+                        e.target.src = item.product.primaryImage;
+                      }
+                    }}
                   />
                 </Link>
 

@@ -266,7 +266,10 @@ const createOrder = async (orderData) => {
       where: { sessionId },
       include: {
         items: {
-          include: { product: true },
+          include: {
+            product: { include: { images: true, variants: true } },
+            variant: true,
+          },
         },
       },
     });
@@ -281,7 +284,10 @@ const createOrder = async (orderData) => {
       where: { userId: orderUserId },
       include: {
         items: {
-          include: { product: true },
+          include: {
+            product: { include: { images: true, variants: true } },
+            variant: true,
+          },
         },
       },
     });
@@ -290,13 +296,18 @@ const createOrder = async (orderData) => {
     }
   }
 
-  // If we have items in sessionCart and a userCart exists, ensure items belong to userCart
+  // If we have items in sessionCart and a userCart exists, transfer session items to userCart
+  // and clear stale items from userCart so the checkout amount matches the active cart
   if (cart && orderUserId) {
     const userCart = await prisma.cart.findUnique({
       where: { userId: orderUserId },
     });
     if (userCart && cart.id !== userCart.id) {
-      // Transfer items into userCart so order belongs properly to customer's cart
+      // Clear old unpurchased stale items in userCart to prevent duplicate price calculation
+      await prisma.cartItem.deleteMany({
+        where: { cartId: userCart.id },
+      });
+      // Transfer current session items into userCart so order belongs properly to customer's account
       await prisma.cartItem.updateMany({
         where: { cartId: cart.id },
         data: { cartId: userCart.id },
@@ -305,7 +316,10 @@ const createOrder = async (orderData) => {
         where: { id: userCart.id },
         include: {
           items: {
-            include: { product: true },
+            include: {
+              product: { include: { images: true, variants: true } },
+              variant: true,
+            },
           },
         },
       });

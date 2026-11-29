@@ -56,7 +56,8 @@ export const ProductCard = ({ product }) => {
     e.preventDefault();
     e.stopPropagation();
     try {
-      await addToCart(product.id, 1);
+      const defaultVariant = product.variants?.find((v) => (v.stockQuantity || 0) > 0) || product.variants?.[0];
+      await addToCart(product.id, 1, defaultVariant?.id || null);
       setAddedToCart(true);
       setTimeout(() => setAddedToCart(false), 1800);
     } catch (err) {

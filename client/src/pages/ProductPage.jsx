@@ -226,7 +226,12 @@ export const ProductPage = () => {
     setActionError('');
     setIsAddingToCart(true);
     try {
-      await addToCart(product.id, quantity, selectedVariant?.id || null);
+      const variantToUse =
+        selectedVariant?.id ||
+        product.variants?.find((v) => (v.stockQuantity || 0) > 0)?.id ||
+        product.variants?.[0]?.id ||
+        null;
+      await addToCart(product.id, quantity, variantToUse);
       setAdded(true);
       setTimeout(() => setAdded(false), 2500);
     } catch (e) {
@@ -240,7 +245,12 @@ export const ProductPage = () => {
     setActionError('');
     setIsBuyingNow(true);
     try {
-      await addToCart(product.id, quantity, selectedVariant?.id || null);
+      const variantToUse =
+        selectedVariant?.id ||
+        product.variants?.find((v) => (v.stockQuantity || 0) > 0)?.id ||
+        product.variants?.[0]?.id ||
+        null;
+      await addToCart(product.id, quantity, variantToUse);
       navigate('/checkout');
     } catch (e) {
       setActionError(e.message || 'Could not proceed to checkout. Please try again.');

@@ -395,20 +395,37 @@ const updateProduct = async (id, data, adminId) => {
 
     let finalStockQuantity = stockQuantity !== undefined ? parseInt(stockQuantity, 10) : existing.stockQuantity;
 
-    // Update variants if provided
+    // Update variants if provided (upserting to preserve IDs and prevent breaking cart items)
     if (variants !== undefined) {
-      await tx.productVariant.deleteMany({ where: { productId } });
-      if (Array.isArray(variants) && variants.length > 0) {
+      if (Array.isArray(variants)) {
         const validVariants = variants.filter(
-          (v) => (v.variantValue && v.variantValue.trim()) || (v.colorName && v.colorName.trim()) || v.imageUrl
+          (v) => (v && ((v.variantValue && v.variantValue.trim()) || (v.colorName && v.colorName.trim()) || v.imageUrl))
         );
-        if (validVariants.length > 0) {
+
+        if (validVariants.length === 0) {
+          await tx.productVariant.deleteMany({ where: { productId } });
+        } else {
           // Product quantity is equal to sum of variant quantity
           finalStockQuantity = validVariants.reduce((sum, v) => sum + (parseInt(v.stockQuantity, 10) || 0), 0);
 
           const baseSku = (sku ? sku.trim() : existing.sku) || `SW${productId}`;
-          await tx.productVariant.createMany({
-            data: validVariants.map((v, idx) => ({
+          const existingVariants = await tx.productVariant.findMany({
+            where: { productId },
+            select: { id: true },
+          });
+          const existingIds = existingVariants.map((ev) => ev.id);
+          const incomingIds = validVariants.filter((v) => v.id).map((v) => parseInt(v.id, 10));
+          const toDelete = existingIds.filter((id) => !incomingIds.includes(id));
+
+          if (toDelete.length > 0) {
+            await tx.productVariant.deleteMany({
+              where: { id: { in: toDelete } },
+            });
+          }
+
+          for (let idx = 0; idx < validVariants.length; idx++) {
+            const v = validVariants[idx];
+            const variantData = {
               productId,
               variantName: v.variantName || 'Color',
               variantValue: (v.variantValue || v.colorName || `Color ${idx + 1}`).trim(),
@@ -418,8 +435,19 @@ const updateProduct = async (id, data, adminId) => {
               priceAdjustment: v.priceAdjustment ? parseFloat(v.priceAdjustment) : 0.00,
               stockQuantity: parseInt(v.stockQuantity, 10) || 0,
               isActive: v.isActive !== undefined ? Boolean(v.isActive) : true,
-            })),
-          });
+            };
+
+            if (v.id && existingIds.includes(parseInt(v.id, 10))) {
+              await tx.productVariant.update({
+                where: { id: parseInt(v.id, 10) },
+                data: variantData,
+              });
+            } else {
+              await tx.productVariant.create({
+                data: variantData,
+              });
+            }
+          }
         }
       }
     }
