@@ -6,14 +6,23 @@ export const PromoBanner = ({ banners }) => {
   const [copied, setCopied] = useState(false);
   const promo = banners && banners.length > 0 ? banners[0] : null;
 
-  const title = promo?.title || 'Flat 10% Off on Your First Heirloom Saree';
-  const subtitle = promo?.subtitle || 'Experience the regal magnificence of authentic hand-woven silks. Use voucher code FIRST10 at checkout. Applicable on all certified Yeola Paithanis, royal Banarasi brocades, and traditional Nauvaris.';
-  const imageUrl = promo?.imageUrl || 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=1000&q=80';
-  const linkUrl = promo?.linkUrl || '/shop';
-  const buttonText = promo?.buttonText || 'Claim Your Privilege';
+  // If promotional banner was deleted or disabled in Admin Panel, do not render this section
+  if (!promo || promo.isActive === false) return null;
+
+  const title = promo.title;
+  const subtitle = promo.subtitle;
+  const imageUrl = promo.imageUrl;
+  if (!imageUrl && !title) return null;
+
+  const linkUrl = promo.linkUrl || '/shop';
+  const buttonText = promo.buttonText || 'Claim Your Privilege';
+
+  const voucherMatch = subtitle?.match(/(?:code|voucher|coupon)\s+([A-Z0-9_-]+)/i);
+  const voucherCode = voucherMatch ? voucherMatch[1] : 'FIRST10';
+  const hasVoucher = Boolean(voucherMatch || subtitle?.includes('FIRST10') || title?.includes('FIRST10'));
 
   const copyCoupon = () => {
-    navigator.clipboard?.writeText('FIRST10');
+    navigator.clipboard?.writeText(voucherCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -43,29 +52,31 @@ export const PromoBanner = ({ banners }) => {
               </p>
 
               {/* Interactive Coupon Box */}
-              <div className="inline-flex items-center space-x-3 p-2 pl-4 rounded-xl bg-black/40 border border-[#D4AF37]/50 backdrop-blur-md">
-                <div className="text-xs">
-                  <span className="text-[#D4AF37] block font-royal tracking-widest text-[9px] uppercase">Voucher Code</span>
-                  <span className="font-mono font-bold tracking-widest text-[#FFFDF9] text-sm">FIRST10</span>
+              {hasVoucher && (
+                <div className="inline-flex items-center space-x-3 p-2 pl-4 rounded-xl bg-black/40 border border-[#D4AF37]/50 backdrop-blur-md">
+                  <div className="text-xs">
+                    <span className="text-[#D4AF37] block font-royal tracking-widest text-[9px] uppercase">Voucher Code</span>
+                    <span className="font-mono font-bold tracking-widest text-[#FFFDF9] text-sm">{voucherCode}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={copyCoupon}
+                    className="px-3 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#F3E2B8] text-[#1E1719] font-bold text-xs tracking-wider uppercase transition-colors cursor-pointer flex items-center space-x-1"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-800" />
+                        <span>Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={copyCoupon}
-                  className="px-3 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#F3E2B8] text-[#1E1719] font-bold text-xs tracking-wider uppercase transition-colors cursor-pointer flex items-center space-x-1"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-800" />
-                      <span>Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy</span>
-                    </>
-                  )}
-                </button>
-              </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-5 pt-2">
                 <Link to={linkUrl}>
