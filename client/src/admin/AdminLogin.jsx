@@ -61,12 +61,9 @@ export const AdminLogin = () => {
 
     try {
       const res = await api.post('/auth/forgot-password', { email: forgotEmail.trim() });
-      const data = res.data?.data || {};
       setForgotStatus({
         type: 'success',
-        message: `Password reset instructions have been dispatched to ${forgotEmail}.`,
-        tempPass: data.temporaryPassword,
-        emailSent: data.emailSent,
+        message: res.data?.message || `Password reset link has been sent to ${forgotEmail}.`,
       });
     } catch (err) {
       setForgotStatus({

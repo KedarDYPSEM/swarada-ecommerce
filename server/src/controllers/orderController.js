@@ -39,6 +39,8 @@ const createOrder = async (req, res, next) => {
         order: result.order,
         user: result.user,
         accessToken: result.authTokens?.accessToken,
+        isNewAccount: Boolean(result.isNewAccount),
+        passwordSetupToken: result.passwordSetupToken || null,
       },
     });
   } catch (err) {

@@ -9,17 +9,32 @@ const registerSchema = z.object({
     .or(z.literal('')),
   password: z
     .string()
-    .min(8, 'Password must be at least 8 characters long')
-    .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
-    .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
-    .regex(/\d/, 'Password must contain at least one number'),
+    .min(8, 'Password must be at least 8 characters long'),
   firstName: z.string().min(2, 'First name must be at least 2 characters'),
   lastName: z.string().min(2, 'Last name must be at least 2 characters'),
 });
 
 const loginSchema = z.object({
-  email: z.string().email('Please enter a valid email address'),
+  email: z
+    .string()
+    .trim()
+    .min(1, 'Email address or mobile number is required')
+    .refine(
+      (val) => {
+        const cleaned = val.replace(/[\s-]/g, '');
+        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val) || /^(\+91)?[6-9]\d{9}$/.test(cleaned);
+      },
+      'Please enter a valid email address or 10-digit mobile number'
+    ),
   password: z.string().min(1, 'Password is required'),
+});
+
+const setupPasswordSchema = z.object({
+  token: z.string().min(1, 'Password setup token is required'),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters long'),
+  email: z.string().email('Please enter a valid email address').optional().or(z.literal('')),
 });
 
 const forgotPasswordSchema = z.object({
@@ -30,10 +45,7 @@ const resetPasswordSchema = z.object({
   token: z.string().min(1, 'Reset token is required'),
   newPassword: z
     .string()
-    .min(8, 'Password must be at least 8 characters long')
-    .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
-    .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
-    .regex(/\d/, 'Password must contain at least one number'),
+    .min(8, 'Password must be at least 8 characters long'),
 });
 
 const updateProfileSchema = z.object({
@@ -55,15 +67,13 @@ const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
   newPassword: z
     .string()
-    .min(8, 'New password must be at least 8 characters long')
-    .regex(/[A-Z]/, 'New password must contain at least one uppercase letter')
-    .regex(/[a-z]/, 'New password must contain at least one lowercase letter')
-    .regex(/\d/, 'New password must contain at least one number'),
+    .min(8, 'New password must be at least 8 characters long'),
 });
 
 module.exports = {
   registerSchema,
   loginSchema,
+  setupPasswordSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
   updateProfileSchema,

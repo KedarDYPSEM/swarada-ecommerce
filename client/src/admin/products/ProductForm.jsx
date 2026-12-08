@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -30,6 +30,7 @@ export const ProductForm = () => {
   const [categories, setCategories] = useState([]);
   const [error, setError] = useState(null);
   const [newLabelInput, setNewLabelInput] = useState('');
+  const variantRefs = useRef([]);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -148,7 +149,7 @@ export const ProductForm = () => {
               variants: p.variants?.map((v) => ({
                 id: v.id,
                 variantValue: v.variantValue || '',
-                colorCode: v.colorCode || '#9B2226',
+                colorCode: v.colorCode || '#FFFFFF',
                 imageUrl: v.imageUrl || '',
                 stockQuantity: v.stockQuantity !== undefined ? v.stockQuantity.toString() : '10',
                 sku: v.sku || '',
@@ -258,19 +259,30 @@ export const ProductForm = () => {
   };
 
   const handleAddVariant = () => {
+    const newIndex = (formData.variants || []).length;
     setFormData((prev) => ({
       ...prev,
       variants: [
         ...(prev.variants || []),
         {
           variantValue: '',
-          colorCode: '#9B2226',
+          colorCode: '#FFFFFF',
           imageUrl: '',
           stockQuantity: '10',
           sku: '',
         },
       ],
     }));
+
+    // Scroll smoothly to the newly added variant card and focus its Color Name input
+    setTimeout(() => {
+      const targetEl = variantRefs.current[newIndex];
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const nameInput = targetEl.querySelector('input[type="text"]');
+        if (nameInput) nameInput.focus();
+      }
+    }, 60);
   };
 
   const handleVariantChange = (index, field, value) => {
@@ -716,9 +728,17 @@ export const ProductForm = () => {
 
         {/* Categories Selection */}
         <div className="bg-white p-5 rounded-lg border border-neutral-200 shadow-sm space-y-3">
-          <h2 className="text-sm font-heading font-bold text-[#292323] border-b border-neutral-100 pb-2">
-            4. Categories & Collections
-          </h2>
+          <div className="flex items-center justify-between border-b border-neutral-100 pb-2">
+            <h2 className="text-sm font-heading font-bold text-[#292323]">
+              4. Categories & Collections
+            </h2>
+            <Link
+              to="/admin/categories"
+              className="text-[11px] font-semibold text-[#641B32] hover:underline"
+            >
+              + Manage Categories
+            </Link>
+          </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 pt-1">
             {categories.map((c) => (
               <label
@@ -965,13 +985,16 @@ export const ProductForm = () => {
               {formData.variants.map((v, idx) => (
                 <div
                   key={idx}
+                  ref={(el) => {
+                    variantRefs.current[idx] = el;
+                  }}
                   className="p-4 bg-amber-50/40 rounded-lg border border-amber-200/60 space-y-3"
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-2">
                       <span
                         className="w-4 h-4 rounded-full border border-black/20 shadow-xs inline-block"
-                        style={{ backgroundColor: v.colorCode || '#9B2226' }}
+                        style={{ backgroundColor: v.colorCode || '#FFFFFF' }}
                       />
                       <span className="text-xs font-bold text-[#641B32]">
                         Color Variant #{idx + 1}: {v.variantValue || 'Untitled Shade'}
@@ -1009,15 +1032,15 @@ export const ProductForm = () => {
                       <div className="flex items-center space-x-2">
                         <input
                           type="color"
-                          value={v.colorCode || '#9B2226'}
+                          value={v.colorCode || '#FFFFFF'}
                           onChange={(e) => handleVariantChange(idx, 'colorCode', e.target.value)}
                           className="w-8 h-8 rounded border border-neutral-300 p-0.5 cursor-pointer"
                         />
                         <input
                           type="text"
-                          value={v.colorCode || '#9B2226'}
+                          value={v.colorCode || '#FFFFFF'}
                           onChange={(e) => handleVariantChange(idx, 'colorCode', e.target.value)}
-                          placeholder="#9B2226"
+                          placeholder="#FFFFFF"
                           className="w-24 px-2 py-1.5 text-xs font-mono border border-neutral-200 rounded bg-white"
                         />
                       </div>
@@ -1048,6 +1071,20 @@ export const ProductForm = () => {
                   </div>
                 </div>
               ))}
+
+              {/* Bottom Add Variant Button so admin doesn't need to scroll back up */}
+              <div className="pt-1 flex justify-end">
+                <Button
+                  type="button"
+                  onClick={handleAddVariant}
+                  variant="outline"
+                  size="sm"
+                  className="text-xs border-dashed border-[#641B32]/50 text-[#641B32] hover:bg-[#641B32]/5"
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1" />
+                  <span>+ Add Another Color Variant</span>
+                </Button>
+              </div>
             </div>
           )}
         </div>

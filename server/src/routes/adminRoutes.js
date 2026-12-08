@@ -16,8 +16,11 @@ const router = express.Router();
 // Apply requireAdmin to all admin routes
 router.use(requireAdmin);
 
-// Dashboard stats
+// Dashboard stats & live notifications
 router.get('/dashboard/stats', adminDashboard.getStats);
+router.get('/notifications', adminDashboard.getNotifications);
+router.patch('/notifications/read-all', adminDashboard.markAllNotificationsRead);
+router.patch('/notifications/:id/read', adminDashboard.markNotificationRead);
 
 // Products
 router.get('/products', adminProduct.listProducts);

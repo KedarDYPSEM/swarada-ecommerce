@@ -20,10 +20,7 @@ const registerSchema = z
       .or(z.literal('')),
     password: z
       .string()
-      .min(8, 'Password must be at least 8 characters')
-      .regex(/[A-Z]/, 'Must contain at least one uppercase letter')
-      .regex(/[a-z]/, 'Must contain at least one lowercase letter')
-      .regex(/\d/, 'Must contain at least one number'),
+      .min(8, 'Password must be at least 8 characters'),
     confirmPassword: z.string(),
   })
   .refine((data) => data.password === data.confirmPassword, {
@@ -153,7 +150,7 @@ export const CustomerRegister = () => {
             <div className="relative">
               <Input
                 type="password"
-                placeholder="e.g. Min 8 characters with letters & numbers"
+                placeholder="e.g. Minimum 8 characters"
                 error={errors.password?.message}
                 {...register('password')}
                 className="pl-9"

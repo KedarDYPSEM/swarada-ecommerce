@@ -1,11 +1,25 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Lock, Eye, EyeOff, CheckCircle2, AlertCircle, KeyRound, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import authService from '../services/authService';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 
 export const CustomerPassword = () => {
-  const { changePassword } = useAuth();
+  const { user, changePassword, setAuthenticatedUser } = useAuth();
+  const [guestSetupToken, setGuestSetupToken] = useState(null);
+
+  useEffect(() => {
+    try {
+      const stored = sessionStorage.getItem('swarada_guest_password_setup');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed?.token && (!parsed.userId || !user?.id || parsed.userId === user.id)) {
+          setGuestSetupToken(parsed.token);
+        }
+      }
+    } catch (e) {}
+  }, [user?.id]);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -21,9 +35,6 @@ export const CustomerPassword = () => {
 
   // Password requirement checks
   const hasMinLength = newPassword.length >= 8;
-  const hasUpper = /[A-Z]/.test(newPassword);
-  const hasLower = /[a-z]/.test(newPassword);
-  const hasNumber = /\d/.test(newPassword);
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
 
   const handleSubmit = async (e) => {
@@ -31,13 +42,13 @@ export const CustomerPassword = () => {
     setSuccessMsg('');
     setErrorMsg('');
 
-    if (!currentPassword) {
+    if (!guestSetupToken && !currentPassword) {
       setErrorMsg('Please enter your current password.');
       return;
     }
 
-    if (!hasMinLength || !hasUpper || !hasLower || !hasNumber) {
-      setErrorMsg('New password does not meet the security requirements below.');
+    if (!hasMinLength) {
+      setErrorMsg('New password must be at least 8 characters long.');
       return;
     }
 
@@ -46,21 +57,36 @@ export const CustomerPassword = () => {
       return;
     }
 
-    if (currentPassword === newPassword) {
+    if (!guestSetupToken && currentPassword === newPassword) {
       setErrorMsg('Your new password must be different from your current password.');
       return;
     }
 
     setLoading(true);
     try {
-      await changePassword({ currentPassword, newPassword });
-      setSuccessMsg('Your password has been changed successfully! Keep your new password safe.');
+      if (guestSetupToken) {
+        const res = await authService.setupGuestPassword({
+          token: guestSetupToken,
+          password: newPassword,
+        });
+        if (res?.data?.user && setAuthenticatedUser) {
+          setAuthenticatedUser(res.data.user);
+        }
+        try {
+          sessionStorage.removeItem('swarada_guest_password_setup');
+        } catch (err) {}
+        setGuestSetupToken(null);
+        setSuccessMsg('Your account password has been set! You can now sign in anytime.');
+      } else {
+        await changePassword({ currentPassword, newPassword });
+        setSuccessMsg('Your password has been changed successfully! Keep your new password safe.');
+      }
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
       setTimeout(() => setSuccessMsg(''), 6000);
     } catch (err) {
-      setErrorMsg(err.message || 'Failed to update password. Please check your current password.');
+      setErrorMsg(err.response?.data?.message || err.message || 'Failed to update password. Please check your current password.');
     } finally {
       setLoading(false);
     }
@@ -94,30 +120,32 @@ export const CustomerPassword = () => {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-5">
-        {/* Current Password */}
-        <div>
-          <label className="block text-xs font-semibold text-neutral-700 mb-1">
-            Current Password <span className="text-red-500">*</span>
-          </label>
-          <div className="relative">
-            <Input
-              type={showCurrent ? 'text' : 'password'}
-              required
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Enter your current password"
-              className="pr-10"
-            />
-            <button
-              type="button"
-              onClick={() => setShowCurrent(!showCurrent)}
-              className="absolute right-3 top-2.5 text-neutral-400 hover:text-neutral-600 cursor-pointer"
-              aria-label={showCurrent ? 'Hide password' : 'Show password'}
-            >
-              {showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
+        {/* Current Password (not needed for initial guest-checkout password setup) */}
+        {!guestSetupToken && (
+          <div>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1">
+              Current Password <span className="text-red-500">*</span>
+            </label>
+            <div className="relative">
+              <Input
+                type={showCurrent ? 'text' : 'password'}
+                required
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Enter your current password"
+                className="pr-10"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCurrent(!showCurrent)}
+                className="absolute right-3 top-2.5 text-neutral-400 hover:text-neutral-600 cursor-pointer"
+                aria-label={showCurrent ? 'Hide password' : 'Show password'}
+              >
+                {showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* New Password */}
         <div>
@@ -175,28 +203,14 @@ export const CustomerPassword = () => {
         </div>
 
         {/* Password Security Guidelines */}
-        <div className="bg-[#FFF9F0] border border-[#C5A05A]/30 p-4 rounded-xs text-xs space-y-2">
+        <div className="bg-[#FFF9F0] border border-[#C5A05A]/30 p-4 rounded-xs text-xs flex items-center justify-between">
           <div className="flex items-center space-x-1.5 font-semibold text-[#641B32]">
             <Shield className="w-4 h-4 text-[#C5A05A]" />
-            <span>Password Security Requirements</span>
+            <span>Password Requirement</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1">
-            <div className={`flex items-center space-x-1.5 ${hasMinLength ? 'text-emerald-700 font-semibold' : 'text-neutral-500'}`}>
-              <span>{hasMinLength ? '✓' : '○'}</span>
-              <span>Minimum 8 characters</span>
-            </div>
-            <div className={`flex items-center space-x-1.5 ${hasUpper ? 'text-emerald-700 font-semibold' : 'text-neutral-500'}`}>
-              <span>{hasUpper ? '✓' : '○'}</span>
-              <span>At least 1 uppercase letter (A-Z)</span>
-            </div>
-            <div className={`flex items-center space-x-1.5 ${hasLower ? 'text-emerald-700 font-semibold' : 'text-neutral-500'}`}>
-              <span>{hasLower ? '✓' : '○'}</span>
-              <span>At least 1 lowercase letter (a-z)</span>
-            </div>
-            <div className={`flex items-center space-x-1.5 ${hasNumber ? 'text-emerald-700 font-semibold' : 'text-neutral-500'}`}>
-              <span>{hasNumber ? '✓' : '○'}</span>
-              <span>At least 1 number (0-9)</span>
-            </div>
+          <div className={`flex items-center space-x-1.5 text-[11px] ${hasMinLength ? 'text-emerald-700 font-semibold' : 'text-neutral-500'}`}>
+            <span>{hasMinLength ? '✓' : '○'}</span>
+            <span>Minimum 8 characters</span>
           </div>
         </div>
 

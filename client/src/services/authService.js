@@ -35,6 +35,21 @@ export const authService = {
     const res = await api.put('/auth/change-password', data);
     return res.data;
   },
+
+  async setupGuestPassword(data) {
+    const res = await api.post('/auth/setup-password', data);
+    return res.data;
+  },
+
+  async forgotPassword(email) {
+    const res = await api.post('/auth/forgot-password', { email });
+    return res.data;
+  },
+
+  async resetPassword(token, newPassword) {
+    const res = await api.post('/auth/reset-password', { token, newPassword });
+    return res.data;
+  },
 };
 
 export default authService;

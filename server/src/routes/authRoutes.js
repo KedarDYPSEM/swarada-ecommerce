@@ -4,6 +4,7 @@ const { validate } = require('../middleware/validate');
 const {
   registerSchema,
   loginSchema,
+  setupPasswordSchema,
   updateProfileSchema,
   changePasswordSchema,
   forgotPasswordSchema,
@@ -20,6 +21,7 @@ router.post('/refresh', authController.refresh);
 router.post('/logout', authController.logout);
 router.post('/forgot-password', validate(forgotPasswordSchema), authController.forgotPassword);
 router.post('/reset-password', validate(resetPasswordSchema), authController.resetPassword);
+router.post('/setup-password', validate(setupPasswordSchema), authController.setupGuestPassword);
 
 // Protected routes
 router.get('/me', authenticate, authController.getMe);

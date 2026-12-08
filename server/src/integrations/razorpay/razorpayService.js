@@ -5,6 +5,7 @@ const { getRazorpayConfig } = require('./razorpayClient');
 const vyaparService = require('../vyapar/vyaparService');
 const emailService = require('../../services/emailService');
 const whatsappService = require('../whatsapp/whatsappService');
+const notificationService = require('../../services/notificationService');
 
 /**
  * Server-side Razorpay Order Initiation
@@ -174,6 +175,7 @@ const verifyPaymentSignature = async ({
   });
 
   // Background notifications and Vyapar queueing for paid orders
+  notificationService.notifyAdminsOrderConfirmed(result).catch((err) => console.warn('Admin notification error:', err.message));
   vyaparService.queueOrderSale(result).catch((err) => console.warn('Vyapar sync queue error:', err.message));
   emailService.sendOrderConfirmation(result).catch((err) => console.warn('Email dispatch error:', err.message));
   if (result.shippingPhone) {
@@ -261,6 +263,13 @@ const handleWebhook = async (rawBody, signature) => {
             },
           });
         });
+
+        const confirmedOrders = await prisma.order.findMany({
+          where: { payments: { some: { razorpayOrderId } } },
+        });
+        for (const ord of confirmedOrders) {
+          notificationService.notifyAdminsOrderConfirmed(ord).catch((err) => console.warn('Admin webhook notification error:', err.message));
+        }
       }
     } else if (eventType === 'payment.failed') {
       const paymentEntity = payload.payment?.entity;

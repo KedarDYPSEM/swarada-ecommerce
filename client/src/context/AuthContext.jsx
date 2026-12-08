@@ -67,6 +67,9 @@ export const AuthProvider = ({ children }) => {
     try {
       await authService.logout();
     } finally {
+      try {
+        sessionStorage.removeItem('swarada_guest_password_setup');
+      } catch (e) {}
       setUser(null);
     }
   };

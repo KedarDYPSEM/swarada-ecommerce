@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { NavLink, Outlet, Link, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -16,13 +16,141 @@ import {
   Menu,
   X,
   Shield,
+  Bell,
+  CheckCheck,
+  Volume2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import adminService from '../services/adminService';
+
+const playChime = () => {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [660, 880].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.11);
+      gain.gain.setValueAtTime(0.08, now + i * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.26);
+    });
+  } catch (e) {}
+};
 
 export const AdminLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [liveToast, setLiveToast] = useState(null);
+  const [desktopPerm, setDesktopPerm] = useState(
+    typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'denied'
+  );
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const seenIdsRef = useRef(new Set());
+  const initialLoadedRef = useRef(false);
+  const dropdownRef = useRef(null);
+
+  const fetchNotifications = useCallback(async () => {
+    try {
+      const res = await adminService.getNotifications(25);
+      const list = res?.data?.notifications || [];
+      const unread = res?.data?.unreadCount || 0;
+
+      if (!initialLoadedRef.current) {
+        list.forEach((n) => seenIdsRef.current.add(n.id));
+        initialLoadedRef.current = true;
+      } else {
+        const newlyArrived = list.filter((n) => !n.isRead && !seenIdsRef.current.has(n.id));
+        if (newlyArrived.length > 0) {
+          newlyArrived.forEach((n) => seenIdsRef.current.add(n.id));
+          const latest = newlyArrived[0];
+          setLiveToast(latest);
+          playChime();
+          if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+            try {
+              const desk = new window.Notification(latest.title, {
+                body: latest.message,
+                icon: '/favicon.png',
+              });
+              desk.onclick = () => {
+                window.focus();
+                if (latest.data?.orderId) navigate(`/admin/orders/${latest.data.orderId}`);
+              };
+            } catch (e) {}
+          }
+        }
+      }
+
+      setNotifications(list);
+      setUnreadCount(unread);
+    } catch (err) {
+      // Quietly ignore polling errors
+    }
+  }, [navigate]);
+
+  useEffect(() => {
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 12000);
+    const onFocus = () => fetchNotifications();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [fetchNotifications]);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleOpenNotification = async (notif) => {
+    setDropdownOpen(false);
+    setLiveToast((prev) => (prev?.id === notif.id ? null : prev));
+    if (!notif.isRead) {
+      try {
+        const res = await adminService.markNotificationRead(notif.id);
+        setNotifications((prev) => prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n)));
+        if (res?.data?.unreadCount !== undefined) setUnreadCount(res.data.unreadCount);
+        else setUnreadCount((c) => Math.max(0, c - 1));
+      } catch (e) {}
+    }
+    if (notif.data?.orderId) {
+      navigate(`/admin/orders/${notif.data.orderId}`);
+    } else {
+      navigate('/admin/orders');
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await adminService.markAllNotificationsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadCount(0);
+    } catch (e) {}
+  };
+
+  const handleEnableDesktopAlerts = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const perm = await window.Notification.requestPermission();
+      setDesktopPerm(perm);
+    } catch (e) {}
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -142,6 +270,99 @@ export const AdminLayout = () => {
           </div>
 
           <div className="flex items-center space-x-4">
+            {/* Order Notification Bell */}
+            <div className="relative" ref={dropdownRef}>
+              <button
+                type="button"
+                onClick={() => setDropdownOpen((o) => !o)}
+                className="relative p-2 rounded-full border border-neutral-200 hover:border-[#C5A05A] hover:bg-amber-50/40 text-neutral-700 transition-colors cursor-pointer"
+                aria-label="Order notifications"
+              >
+                <Bell className={`w-4 h-4 ${unreadCount > 0 ? 'text-[#641B32]' : 'text-neutral-600'}`} />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow-xs animate-pulse">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {dropdownOpen && (
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-neutral-200 rounded-xl shadow-2xl z-50 overflow-hidden">
+                  <div className="px-4 py-3 bg-[#FFF9F0] border-b border-amber-200/60 flex items-center justify-between">
+                    <div>
+                      <h3 className="text-xs font-bold text-[#641B32] uppercase tracking-wider">
+                        Order Notifications
+                      </h3>
+                      <p className="text-[10px] text-neutral-500">
+                        {unreadCount > 0 ? `${unreadCount} unread confirmed order${unreadCount > 1 ? 's' : ''}` : 'All caught up'}
+                      </p>
+                    </div>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleMarkAllRead}
+                        className="text-[11px] font-semibold text-[#641B32] hover:underline inline-flex items-center space-x-1 cursor-pointer"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        <span>Mark all read</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {desktopPerm === 'default' && (
+                    <div className="px-4 py-2 bg-amber-50 border-b border-amber-100 flex items-center justify-between text-[11px]">
+                      <span className="text-amber-900">Get popup alerts even in other tabs?</span>
+                      <button
+                        type="button"
+                        onClick={handleEnableDesktopAlerts}
+                        className="font-bold text-[#641B32] hover:underline cursor-pointer"
+                      >
+                        Enable
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-neutral-100">
+                    {notifications.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-neutral-400">
+                        No order notifications yet. Confirmed & paid orders will appear here instantly.
+                      </div>
+                    ) : (
+                      notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => handleOpenNotification(n)}
+                          className={`w-full text-left px-4 py-3 hover:bg-neutral-50 transition-colors flex items-start space-x-3 cursor-pointer ${
+                            !n.isRead ? 'bg-amber-50/40' : 'bg-white'
+                          }`}
+                        >
+                          <span
+                            className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
+                              !n.isRead ? 'bg-emerald-500' : 'bg-neutral-300'
+                            }`}
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className={`text-xs truncate ${!n.isRead ? 'font-bold text-[#641B32]' : 'font-semibold text-[#292323]'}`}>
+                                {n.title}
+                              </p>
+                              <span className="text-[10px] text-neutral-400 shrink-0">
+                                {new Date(n.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-neutral-600 mt-0.5 leading-snug">
+                              {n.message}
+                            </p>
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="text-right">
               <p className="text-xs font-semibold text-[#292323]">
                 {user?.profile?.displayName || 'Administrator'}
@@ -161,6 +382,48 @@ export const AdminLayout = () => {
           <Outlet />
         </main>
       </div>
+
+      {/* Live Confirmed Order Toast Popup */}
+      {liveToast && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm w-full bg-[#140F11] text-white border border-[#D4AF37]/70 rounded-2xl shadow-2xl p-4 animate-fadeIn">
+          <div className="flex items-start space-x-3">
+            <div className="w-9 h-9 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-400 flex items-center justify-center shrink-0">
+              <Volume2 className="w-4 h-4" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#F3E2B8]">
+                Confirmed Order Received
+              </p>
+              <h4 className="text-xs font-bold text-white mt-0.5">{liveToast.title}</h4>
+              <p className="text-[11px] text-neutral-300 mt-1 leading-snug">{liveToast.message}</p>
+              <div className="flex items-center space-x-3 mt-3">
+                <button
+                  type="button"
+                  onClick={() => handleOpenNotification(liveToast)}
+                  className="px-3 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#F3E2B8] text-[#140F11] text-[11px] font-bold cursor-pointer transition-colors"
+                >
+                  View Order
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLiveToast(null)}
+                  className="text-[11px] text-neutral-400 hover:text-white cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLiveToast(null)}
+              className="text-neutral-400 hover:text-white cursor-pointer"
+              aria-label="Close notification"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

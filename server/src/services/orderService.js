@@ -6,6 +6,7 @@ const authService = require('./authService');
 const vyaparService = require('../integrations/vyapar/vyaparService');
 const emailService = require('./emailService');
 const whatsappService = require('../integrations/whatsapp/whatsappService');
+const notificationService = require('./notificationService');
 
 /**
  * Fetch dynamic shipping and COD configuration from DB
@@ -130,6 +131,8 @@ const createOrder = async (orderData) => {
   let orderUserId = userId;
   let autoCreatedUser = null;
   let authTokens = null;
+  let isNewAccount = false;
+  let passwordSetupToken = null;
 
   if (!orderUserId) {
     try {
@@ -149,6 +152,10 @@ const createOrder = async (orderData) => {
         orderUserId = existingUser.id;
         autoCreatedUser = existingUser;
         authTokens = authService.generateTokens(existingUser);
+        if (existingUser.passwordHash === '$2a$10$dummyAutoCustomerAccountHashSwarada2026') {
+          isNewAccount = true;
+          passwordSetupToken = authService.generatePasswordSetupToken(existingUser.id, existingUser.email);
+        }
       } else {
         const nameParts = (shippingName || '').trim().split(' ');
         const firstName = nameParts[0] || 'Customer';
@@ -199,6 +206,8 @@ const createOrder = async (orderData) => {
         orderUserId = newUser.id;
         autoCreatedUser = newUser;
         authTokens = authService.generateTokens(newUser);
+        isNewAccount = true;
+        passwordSetupToken = authService.generatePasswordSetupToken(newUser.id, newUser.email);
       }
     } catch (authErr) {
       console.warn('Auto account creation note:', authErr.message);
@@ -211,6 +220,7 @@ const createOrder = async (orderData) => {
               phoneDigits ? { phone: { contains: phoneDigits } } : undefined,
             ].filter(Boolean),
           },
+          include: { profile: true },
         });
         if (fallback) {
           orderUserId = fallback.id;
@@ -528,6 +538,7 @@ const createOrder = async (orderData) => {
 
   // Background notifications for confirmed orders
   if (order.status === 'CONFIRMED' || paymentMethod === 'COD') {
+    notificationService.notifyAdminsOrderConfirmed(order).catch((err) => console.warn('Admin notification error:', err.message));
     vyaparService.queueOrderSale(order).catch((err) => console.warn('Vyapar sync queue error:', err.message));
     emailService.sendOrderConfirmation(order).catch((err) => console.warn('Email dispatch error:', err.message));
     if (order.shippingPhone) {
@@ -538,10 +549,29 @@ const createOrder = async (orderData) => {
     }
   }
 
+  const sanitizedUser = autoCreatedUser
+    ? {
+        id: autoCreatedUser.id,
+        email: autoCreatedUser.email,
+        phone: autoCreatedUser.phone,
+        role: autoCreatedUser.role,
+        profile: autoCreatedUser.profile
+          ? {
+              firstName: autoCreatedUser.profile.firstName,
+              lastName: autoCreatedUser.profile.lastName,
+              displayName: autoCreatedUser.profile.displayName,
+              avatarUrl: autoCreatedUser.profile.avatarUrl,
+            }
+          : null,
+      }
+    : null;
+
   return {
     order,
-    user: autoCreatedUser,
+    user: sanitizedUser,
     authTokens,
+    isNewAccount,
+    passwordSetupToken,
   };
 };
 

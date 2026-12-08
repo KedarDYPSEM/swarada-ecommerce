@@ -129,8 +129,17 @@ const listCustomers = async (query = {}) => {
     prisma.user.count({ where }),
   ]);
 
+  const CONFIRMED_ORDER_STATUSES = [
+    'CONFIRMED',
+    'PROCESSING',
+    'PACKED',
+    'SHIPPED',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+  ];
+
   const enriched = customers.map((c) => {
-    const validOrders = c.orders.filter((o) => o.status !== 'CANCELLED');
+    const validOrders = c.orders.filter((o) => CONFIRMED_ORDER_STATUSES.includes(o.status));
     const totalSpent = validOrders.reduce((acc, curr) => acc + parseFloat(curr.totalAmount), 0);
     const displayName = c.profile
       ? (`${c.profile.firstName || ''} ${c.profile.lastName || ''}`.trim() || c.profile.displayName || 'Customer')
@@ -157,8 +166,8 @@ const listCustomers = async (query = {}) => {
       joinedAt: c.createdAt,
       createdAt: c.createdAt,
       orders: c.orders || [],
-      totalOrders: c.orders.length,
-      totalOrdersCount: c.orders.length,
+      totalOrders: validOrders.length,
+      totalOrdersCount: validOrders.length,
       totalSpent: Math.round(totalSpent),
       lifetimeSpend: Math.round(totalSpent),
     };
@@ -197,7 +206,15 @@ const getCustomerDetails = async (id) => {
     throw new AppError('Customer not found.', 404);
   }
 
-  const validOrders = (customer.orders || []).filter((o) => o.status !== 'CANCELLED');
+  const confirmedStatuses = [
+    'CONFIRMED',
+    'PROCESSING',
+    'PACKED',
+    'SHIPPED',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+  ];
+  const validOrders = (customer.orders || []).filter((o) => confirmedStatuses.includes(o.status));
   const totalSpent = validOrders.reduce((acc, curr) => acc + parseFloat(curr.totalAmount), 0);
   const displayName = customer.profile
     ? (`${customer.profile.firstName || ''} ${customer.profile.lastName || ''}`.trim() || customer.profile.displayName || 'Customer')
@@ -206,8 +223,8 @@ const getCustomerDetails = async (id) => {
   return {
     ...customer,
     name: displayName,
-    totalOrdersCount: customer.orders?.length || 0,
-    totalOrders: customer.orders?.length || 0,
+    totalOrdersCount: validOrders.length,
+    totalOrders: validOrders.length,
     lifetimeSpend: Math.round(totalSpent),
     totalSpent: Math.round(totalSpent),
   };

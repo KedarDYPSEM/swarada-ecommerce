@@ -166,6 +166,33 @@ export const SettingsManager = () => {
   const [adminAuthLoading, setAdminAuthLoading] = useState(false);
   const [adminAuthMsg, setAdminAuthMsg] = useState(null);
 
+  // Hostinger / Gmail SMTP Settings
+  const [smtpSettings, setSmtpSettings] = useState({
+    host: 'smtp.hostinger.com',
+    port: '465',
+    user: '',
+    pass: '',
+    from: '',
+  });
+  const [testEmailLoading, setTestEmailLoading] = useState(false);
+  const [testEmailResult, setTestEmailResult] = useState(null);
+
+  const handleTestEmail = async () => {
+    setTestEmailResult(null);
+    setTestEmailLoading(true);
+    try {
+      const res = await adminService.testEmailSettings(smtpSettings.user || adminEmail);
+      setTestEmailResult({ type: 'success', text: res?.message || 'Test email sent!' });
+    } catch (err) {
+      setTestEmailResult({
+        type: 'error',
+        text: err.response?.data?.message || err.message || 'Test email failed.',
+      });
+    } finally {
+      setTestEmailLoading(false);
+    }
+  };
+
   const handleUpdateAdminCredentials = async () => {
     setAdminAuthMsg(null);
     if (!adminEmail || !adminEmail.includes('@')) {
@@ -254,6 +281,14 @@ export const SettingsManager = () => {
             keySecret: map.razorpay_key_secret || '',
             webhookSecret: map.razorpay_webhook_secret || '',
             mode: map.razorpay_mode || 'test',
+          });
+
+          setSmtpSettings({
+            host: map.smtp_host || 'smtp.gmail.com',
+            port: map.smtp_port || '587',
+            user: map.smtp_user || 'kedardyp@gmail.com',
+            pass: map.smtp_pass || '',
+            from: map.email_from || '"Swarada Saree Center" <kedardyp@gmail.com>',
           });
 
           setShippingSettings({
@@ -396,6 +431,11 @@ export const SettingsManager = () => {
         razorpay_key_secret: razorpaySettings.keySecret?.trim() || '',
         razorpay_webhook_secret: razorpaySettings.webhookSecret?.trim() || '',
         razorpay_mode: razorpaySettings.mode || 'test',
+        smtp_host: smtpSettings.host?.trim() || 'smtp.gmail.com',
+        smtp_port: smtpSettings.port?.trim() || '587',
+        smtp_user: smtpSettings.user?.trim() || 'kedardyp@gmail.com',
+        smtp_pass: smtpSettings.pass?.trim() || '',
+        email_from: smtpSettings.from?.trim() || `"Swarada Saree Center" <${smtpSettings.user?.trim() || 'kedardyp@gmail.com'}>`,
         story_title: storySettings.title,
         story_subtitle: storySettings.subtitle,
         story_intro: storySettings.intro,
@@ -1681,6 +1721,160 @@ export const SettingsManager = () => {
                     </>
                   )}
                 </button>
+              </div>
+            </div>
+
+            {/* Email & Forgot Password Sender (Hostinger / Gmail SMTP) */}
+            <div className="pt-4 border-t border-neutral-200 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-heading font-bold text-sm text-[#292323] flex items-center space-x-2">
+                    <FileText className="w-4 h-4 text-[#C5A05A]" />
+                    <span>Email &amp; Forgot Password Sender (Hostinger / Gmail SMTP)</span>
+                  </h3>
+                  <p className="text-[11px] text-neutral-500 mt-0.5">
+                    Use your Hostinger company email (e.g. orders@swaradasareecenter.in) with your normal mailbox password, or Gmail with a 16-character App Password.
+                  </p>
+                </div>
+
+                {/* 1-Click SMTP Provider Presets */}
+                <div className="flex items-center space-x-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSmtpSettings((prev) => ({
+                        ...prev,
+                        host: 'smtp.hostinger.com',
+                        port: '465',
+                      }))
+                    }
+                    className={`px-3 py-1.5 rounded text-[11px] font-semibold border cursor-pointer transition-colors ${
+                      smtpSettings.host === 'smtp.hostinger.com'
+                        ? 'bg-[#641B32] text-white border-[#641B32]'
+                        : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
+                    }`}
+                  >
+                    Hostinger Mail
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSmtpSettings((prev) => ({
+                        ...prev,
+                        host: 'smtp.gmail.com',
+                        port: '587',
+                      }))
+                    }
+                    className={`px-3 py-1.5 rounded text-[11px] font-semibold border cursor-pointer transition-colors ${
+                      smtpSettings.host === 'smtp.gmail.com'
+                        ? 'bg-[#641B32] text-white border-[#641B32]'
+                        : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
+                    }`}
+                  >
+                    Gmail SMTP
+                  </button>
+                </div>
+              </div>
+
+              {testEmailResult && (
+                <div
+                  className={`p-3 rounded text-xs flex items-center space-x-2 ${
+                    testEmailResult.type === 'success'
+                      ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {testEmailResult.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{testEmailResult.text}</span>
+                </div>
+              )}
+
+              <div className="bg-[#FAF7F2] p-5 rounded-lg border border-[#D4AF37]/30 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-neutral-700 mb-1">
+                    Company Email / SMTP Username
+                  </label>
+                  <input
+                    type="email"
+                    value={smtpSettings.user}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSmtpSettings((prev) => ({
+                        ...prev,
+                        user: val,
+                        from:
+                          !prev.from || prev.from.includes(prev.user || 'kedardyp@gmail.com')
+                            ? `"Swarada Saree Center" <${val}>`
+                            : prev.from,
+                      }));
+                    }}
+                    placeholder="e.g. orders@swaradasareecenter.in"
+                    className="w-full px-3 py-2 border border-neutral-200 rounded text-xs bg-white focus:outline-none focus:border-[#641B32]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-neutral-700 mb-1">
+                    Email Password {smtpSettings.host === 'smtp.gmail.com' ? '(16-char Gmail App Password)' : '(Hostinger Mailbox Password)'}
+                  </label>
+                  <input
+                    type="password"
+                    value={smtpSettings.pass}
+                    onChange={(e) => setSmtpSettings({ ...smtpSettings, pass: e.target.value })}
+                    placeholder={smtpSettings.host === 'smtp.gmail.com' ? '16-character Gmail App Password' : 'Enter your Hostinger email password'}
+                    className="w-full px-3 py-2 border border-neutral-200 rounded text-xs bg-white font-mono focus:outline-none focus:border-[#641B32]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-neutral-700 mb-1">SMTP Host</label>
+                  <input
+                    type="text"
+                    value={smtpSettings.host}
+                    onChange={(e) => setSmtpSettings({ ...smtpSettings, host: e.target.value })}
+                    placeholder="smtp.hostinger.com"
+                    className="w-full px-3 py-2 border border-neutral-200 rounded text-xs bg-white font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-neutral-700 mb-1">SMTP Port</label>
+                  <input
+                    type="text"
+                    value={smtpSettings.port}
+                    onChange={(e) => setSmtpSettings({ ...smtpSettings, port: e.target.value })}
+                    placeholder="465"
+                    className="w-full px-3 py-2 border border-neutral-200 rounded text-xs bg-white font-mono"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-neutral-700 mb-1">Sender Display Name &amp; Email</label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={smtpSettings.from}
+                      onChange={(e) => setSmtpSettings({ ...smtpSettings, from: e.target.value })}
+                      placeholder='"Swarada Saree Center" <orders@swaradasareecenter.in>'
+                      className="flex-1 px-3 py-2 border border-neutral-200 rounded text-xs bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleTestEmail}
+                      disabled={testEmailLoading}
+                      className="px-4 py-2 bg-white hover:bg-neutral-50 border border-[#641B32] text-[#641B32] font-semibold rounded text-xs cursor-pointer transition-colors shrink-0 disabled:opacity-50"
+                    >
+                      {testEmailLoading ? 'Sending Test...' : 'Send Test Email'}
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-neutral-500 mt-1">
+                    Click &ldquo;Save Platform Settings&rdquo; first, then click &ldquo;Send Test Email&rdquo; to verify Hostinger Mail works.
+                  </p>
+                </div>
               </div>
             </div>
           </div>

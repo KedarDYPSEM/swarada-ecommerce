@@ -161,6 +161,27 @@ export const Checkout = () => {
         setAuthenticatedUser(responseData.user);
       }
 
+      // Persist guest password-setup token if a brand-new account was created during checkout
+      if (responseData.isNewAccount && responseData.passwordSetupToken) {
+        try {
+          sessionStorage.setItem(
+            'swarada_guest_password_setup',
+            JSON.stringify({
+              token: responseData.passwordSetupToken,
+              userId: responseData.user?.id,
+              email: responseData.user?.email || '',
+              phone: responseData.user?.phone || shippingDetails.shippingPhone,
+              name: responseData.user?.profile?.displayName || shippingDetails.shippingName,
+              dismissed: false,
+            })
+          );
+        } catch (e) {}
+      }
+
+      const hasPendingGuestSetup = Boolean(
+        responseData.isNewAccount || sessionStorage.getItem('swarada_guest_password_setup')
+      );
+
       // Handle Online Razorpay Payment
       if (paymentMethod === 'RAZORPAY') {
         const paymentSession = await orderService.initiatePayment(order.id);
@@ -197,7 +218,9 @@ export const Checkout = () => {
                   razorpaySignature: response.razorpay_signature,
                 });
                 clearLocalCart();
-                navigate(`/order-success?order=${order.orderNumber}`);
+                navigate(`/order-success?order=${order.orderNumber}`, {
+                  state: { isNewAccount: hasPendingGuestSetup },
+                });
               } catch (verifyErr) {
                 setServerError('Payment verification failed. Please check customer portal.');
               }
@@ -255,14 +278,18 @@ export const Checkout = () => {
             console.warn('Sandbox verification note:', e.message);
           }
           clearLocalCart();
-          navigate(`/order-success?order=${order.orderNumber}`);
+          navigate(`/order-success?order=${order.orderNumber}`, {
+            state: { isNewAccount: hasPendingGuestSetup },
+          });
           return;
         }
       }
 
       // COD or Other Payment
       clearLocalCart();
-      navigate(`/order-success?order=${order.orderNumber}`);
+      navigate(`/order-success?order=${order.orderNumber}`, {
+        state: { isNewAccount: hasPendingGuestSetup },
+      });
     } catch (err) {
       setServerError(err.response?.data?.message || err.message || 'Failed to place order.');
     }

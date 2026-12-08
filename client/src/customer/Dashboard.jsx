@@ -42,7 +42,16 @@ export const CustomerDashboard = () => {
   }, []);
 
   const displayName = user?.profile?.displayName || user?.profile?.firstName || 'Valued Customer';
-  const recentOrders = orders.slice(0, 3);
+  const CONFIRMED_ORDER_STATUSES = new Set([
+    'CONFIRMED',
+    'PROCESSING',
+    'PACKED',
+    'SHIPPED',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+  ]);
+  const confirmedOrders = orders.filter((order) => CONFIRMED_ORDER_STATUSES.has(order.status));
+  const recentOrders = confirmedOrders.slice(0, 3);
 
   return (
     <div className="space-y-8">
@@ -88,7 +97,7 @@ export const CustomerDashboard = () => {
           <div>
             <p className="text-xs text-neutral-400 font-medium">Total Orders</p>
             <p className="text-lg font-bold text-[#292323]">
-              {orders.length} {orders.length === 1 ? 'Order' : 'Orders'}
+              {confirmedOrders.length} {confirmedOrders.length === 1 ? 'Order' : 'Orders'}
             </p>
           </div>
         </Link>
@@ -174,7 +183,7 @@ export const CustomerDashboard = () => {
             Recent Orders
           </h2>
           <Link to="/account/orders" className="text-xs text-[#641B32] hover:underline font-semibold">
-            View All Orders ({orders.length})
+            View All Orders ({confirmedOrders.length})
           </Link>
         </div>
 

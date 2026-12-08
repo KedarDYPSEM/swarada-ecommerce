@@ -424,9 +424,29 @@ const updateSettings = catchAsync(async (req, res) => {
   });
 });
 
+/**
+ * Test Email SMTP Configuration
+ */
+const testEmailSettings = catchAsync(async (req, res) => {
+  const emailService = require('../services/emailService');
+  const targetEmail = req.body?.to || req.user?.email;
+  const result = await emailService.sendTestEmail(targetEmail);
+  if (!result.success) {
+    return res.status(400).json({
+      success: false,
+      message: result.error || 'Failed to send test email.',
+    });
+  }
+  res.json({
+    success: true,
+    message: `Test email sent successfully from ${result.sender} to ${targetEmail}!`,
+  });
+});
+
 module.exports = {
   getPublicSettings,
   getYouTubeLiveInfo,
   getAdminSettings,
   updateSettings,
+  testEmailSettings,
 };

@@ -9,7 +9,17 @@ import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 
 const loginSchema = z.object({
-  email: z.string().email('Please enter a valid email address'),
+  email: z
+    .string()
+    .trim()
+    .min(1, 'Email address or mobile number is required')
+    .refine(
+      (val) => {
+        const cleaned = val.replace(/[\s-]/g, '');
+        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val) || /^(\+91)?[6-9]\d{9}$/.test(cleaned);
+      },
+      'Please enter a valid email address or 10-digit mobile number'
+    ),
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -68,18 +78,21 @@ export const CustomerLogin = () => {
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-[#292323] mb-1.5">
-              Email Address
+              Email Address or Mobile Number
             </label>
             <div className="relative">
               <Input
-                type="email"
-                placeholder="e.g. ananya@example.com"
+                type="text"
+                placeholder="e.g. ananya@example.com or 9822012345"
                 error={errors.email?.message}
                 {...register('email')}
                 className="pl-10"
               />
               <Mail className="w-4 h-4 text-neutral-400 absolute left-3.5 top-3.5" />
             </div>
+            <p className="text-[11px] text-neutral-500 mt-1">
+              Checked out as a guest earlier? Sign in with your mobile number or email.
+            </p>
           </div>
 
           <div>

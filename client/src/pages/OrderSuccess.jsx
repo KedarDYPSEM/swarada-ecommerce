@@ -9,16 +9,51 @@ import {
   Printer,
   ArrowRight,
   ShieldCheck,
+  KeyRound,
 } from 'lucide-react';
 import orderService from '../services/orderService';
 import { formatPrice } from '../lib/utils';
 import { Button } from '../components/ui/Button';
+import SetPasswordModal from '../components/auth/SetPasswordModal';
 
 export const OrderSuccess = () => {
   const [searchParams] = useSearchParams();
   const orderNumber = searchParams.get('order');
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(Boolean(orderNumber));
+  const [guestSetup, setGuestSetup] = useState(null);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+
+  useEffect(() => {
+    try {
+      const stored = sessionStorage.getItem('swarada_guest_password_setup');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed && parsed.token) {
+          setGuestSetup(parsed);
+          if (!parsed.dismissed) {
+            setShowPasswordModal(true);
+          }
+        }
+      }
+    } catch (e) {}
+  }, []);
+
+  const handleClosePasswordModal = () => {
+    setShowPasswordModal(false);
+    setGuestSetup((prev) => {
+      if (!prev) return null;
+      const updated = { ...prev, dismissed: true };
+      try {
+        sessionStorage.setItem('swarada_guest_password_setup', JSON.stringify(updated));
+      } catch (e) {}
+      return updated;
+    });
+  };
+
+  const handlePasswordCompleted = () => {
+    setGuestSetup(null);
+  };
 
   useEffect(() => {
     if (orderNumber) {
@@ -117,6 +152,33 @@ export const OrderSuccess = () => {
           </div>
         </div>
 
+        {/* Guest Account Set-Password Reminder Banner (if skipped) */}
+        {guestSetup && !showPasswordModal && (
+          <div className="bg-gradient-to-r from-[#FFF9F0] via-white to-[#FFF9F0] border border-[#D4AF37]/50 rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start space-x-3">
+              <div className="w-10 h-10 rounded-full bg-[#641B32]/10 text-[#641B32] flex items-center justify-center shrink-0">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-heading text-sm sm:text-base font-bold text-[#641B32]">
+                  Set a Password for Future Logins
+                </h3>
+                <p className="text-xs text-[#594E4E] mt-0.5">
+                  Save a password now so you can log in next time with your mobile number or email to track orders.
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => setShowPasswordModal(true)}
+              className="rounded-full px-5 py-2.5 text-xs font-bold whitespace-nowrap gold-shimmer-btn"
+            >
+              Set Password
+            </Button>
+          </div>
+        )}
+
         {/* Continue Shopping Button */}
         <div className="text-center pt-2">
           <Link to="/shop">
@@ -127,6 +189,14 @@ export const OrderSuccess = () => {
           </Link>
         </div>
       </div>
+
+      {/* Set Password Dialog for Guest Checkout */}
+      <SetPasswordModal
+        isOpen={showPasswordModal}
+        onClose={handleClosePasswordModal}
+        setupInfo={guestSetup}
+        onCompleted={handlePasswordCompleted}
+      />
     </div>
   );
 };

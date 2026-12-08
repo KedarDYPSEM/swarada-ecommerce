@@ -11,5 +11,6 @@ router.get('/youtube-live', settingsController.getYouTubeLiveInfo);
 // Admin-protected endpoints
 router.get('/', authenticate, requireRole('ADMIN', 'SUPER_ADMIN'), settingsController.getAdminSettings);
 router.put('/', authenticate, requireRole('ADMIN', 'SUPER_ADMIN'), settingsController.updateSettings);
+router.post('/test-email', authenticate, requireRole('ADMIN', 'SUPER_ADMIN'), settingsController.testEmailSettings);
 
 module.exports = router;

@@ -23,6 +23,8 @@ import NotFound from '../pages/NotFound';
 // Customer Auth & Portal
 import CustomerLogin from '../customer/Login';
 import CustomerRegister from '../customer/Register';
+import ForgotPassword from '../customer/ForgotPassword';
+import ResetPassword from '../customer/ResetPassword';
 import CustomerDashboard from '../customer/Dashboard';
 import CustomerOrders from '../customer/Orders';
 import CustomerAddresses from '../customer/Addresses';
@@ -69,6 +71,8 @@ export const AppRoutes = () => {
         {/* Customer Auth Pages */}
         <Route path="/account/login" element={<CustomerLogin />} />
         <Route path="/account/register" element={<CustomerRegister />} />
+        <Route path="/account/forgot-password" element={<ForgotPassword />} />
+        <Route path="/account/reset-password" element={<ResetPassword />} />
 
         {/* Protected Customer Portal */}
         <Route

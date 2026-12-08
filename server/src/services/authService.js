@@ -103,33 +103,57 @@ const register = async (data) => {
 /**
  * Log in a user (Customer or Admin)
  */
-const login = async (email, password) => {
-  const cleanEmail = (email || '').trim().toLowerCase();
+const login = async (identifier, password) => {
+  const rawInput = (identifier || '').trim();
+  const cleanEmail = rawInput.toLowerCase();
+  const cleanedPhone = rawInput.replace(/[\s-]/g, '');
+  const isPhoneLogin = /^(\+91)?[6-9]\d{9}$/.test(cleanedPhone);
 
-  // 1. Find user by email (case-insensitive)
-  let user = await prisma.user.findFirst({
-    where: {
-      email: cleanEmail,
-    },
-    include: {
-      profile: true,
-    },
-  });
+  let user = null;
 
-  // If not found and logging in using any admin domain alias, fallback to the seeded admin
-  if (!user && ['admin@swarada.com', 'admin@swaradasaree.com', 'admin@swaradasareecenter.in', 'admin@swaradasareecenter.com', 'kdurugade1005@gmail.com'].includes(cleanEmail)) {
+  if (isPhoneLogin) {
+    const tenDigitPhone = cleanedPhone.replace(/^\+91/, '');
     user = await prisma.user.findFirst({
       where: {
-        role: { in: ['ADMIN', 'SUPER_ADMIN'] },
+        OR: [
+          { phone: tenDigitPhone },
+          { phone: `+91${tenDigitPhone}` },
+          { phone: rawInput },
+        ],
       },
       include: {
         profile: true,
       },
     });
+  } else {
+    // 1. Find user by email (case-insensitive)
+    user = await prisma.user.findFirst({
+      where: {
+        email: cleanEmail,
+      },
+      include: {
+        profile: true,
+      },
+    });
+
+    // If not found and logging in using any admin domain alias, fallback to the seeded admin
+    if (!user && ['admin@swarada.com', 'admin@swaradasaree.com', 'admin@swaradasareecenter.in', 'admin@swaradasareecenter.com', 'kdurugade1005@gmail.com'].includes(cleanEmail)) {
+      user = await prisma.user.findFirst({
+        where: {
+          role: { in: ['ADMIN', 'SUPER_ADMIN'] },
+        },
+        include: {
+          profile: true,
+        },
+      });
+    }
   }
 
   if (!user) {
-    throw new AppError('Invalid email or password.', 401);
+    throw new AppError(
+      isPhoneLogin ? 'Invalid mobile number or password.' : 'Invalid email or password.',
+      401
+    );
   }
 
   if (!user.isActive) {
@@ -139,7 +163,10 @@ const login = async (email, password) => {
   // 2. Verify password
   const isMatch = await verifyPassword(user.passwordHash, password);
   if (!isMatch) {
-    throw new AppError('Invalid email or password.', 401);
+    throw new AppError(
+      isPhoneLogin ? 'Invalid mobile number or password.' : 'Invalid email or password.',
+      401
+    );
   }
 
   const tokens = generateTokens(user);
@@ -333,7 +360,7 @@ const forgotPassword = async (email, clientUrl) => {
   });
 
   // Also check admin aliases
-  if (!user && ['admin@swarada.com', 'admin@swaradasaree.com', 'kdurugade1005@gmail.com'].includes(cleanEmail)) {
+  if (!user && ['admin@swarada.com', 'admin@swaradasaree.com', 'admin@swaradasareecenter.in', 'admin@swaradasareecenter.com', 'kdurugade1005@gmail.com', 'kedardyp@gmail.com'].includes(cleanEmail)) {
     user = await prisma.user.findFirst({
       where: { role: { in: ['ADMIN', 'SUPER_ADMIN'] } },
       include: { profile: true },
@@ -344,39 +371,50 @@ const forgotPassword = async (email, clientUrl) => {
     throw new AppError('No account found matching this email address.', 404);
   }
 
-  // Generate secure temporary password
-  const tempPassword = `Swarada@${Math.floor(1000 + Math.random() * 9000)}`;
-  const passwordHash = await hashPassword(tempPassword);
+  if (user.email.includes('@customer.swarada.com')) {
+    throw new AppError('This phone-only account has no email address linked. Please contact support on WhatsApp.', 400);
+  }
 
-  // Update user's password in database so the temporary password works immediately
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash },
-  });
-
-  // Generate signed JWT reset token for link
+  // Generate signed JWT reset token for link (valid for 1 hour)
   const resetToken = jwt.sign(
-    { id: user.id, email: user.email },
+    { id: user.id, email: user.email, purpose: 'PASSWORD_RESET' },
     JWT_ACCESS_SECRET,
     { expiresIn: '1h' }
   );
 
-  const baseUrl = clientUrl || process.env.CLIENT_URL || 'https://swaradasareecenter.in';
+  let baseUrl = process.env.CLIENT_URL || 'https://swaradasareecenter.in';
+  if (clientUrl) {
+    try {
+      baseUrl = new URL(clientUrl).origin;
+    } catch (e) {
+      baseUrl = clientUrl.replace(/\/+$/, '');
+    }
+  }
   const resetUrl = `${baseUrl}/account/reset-password?token=${resetToken}`;
 
+  const recipientEmail =
+    ['ADMIN', 'SUPER_ADMIN'].includes(user.role) && cleanEmail.includes('@') && ['kdurugade1005@gmail.com', 'kedardyp@gmail.com'].includes(cleanEmail)
+      ? cleanEmail
+      : user.email;
+
   const emailRes = await emailService.sendPasswordResetEmail({
-    to: user.email,
+    to: recipientEmail,
     resetUrl,
-    temporaryPassword: tempPassword,
-    recipientName: user.profile?.displayName || (user.role.includes('ADMIN') ? 'Swarada Admin' : 'Valued Patron'),
+    recipientName: user.profile?.displayName || (user.role.includes('ADMIN') ? 'Swarada Admin' : 'Valued Customer'),
   });
+
+  if (!emailRes.success) {
+    throw new AppError(
+      emailRes.error || 'Failed to send password reset email. Please verify Gmail SMTP settings.',
+      500
+    );
+  }
 
   return {
     success: true,
-    message: `Password reset instructions and new access credentials have been sent to ${user.email}.`,
-    emailSent: emailRes.success,
-    temporaryPassword: tempPassword,
-    userEmail: user.email,
+    message: `A password change link has been sent to ${recipientEmail}. Please check your inbox and spam folder.`,
+    emailSent: true,
+    userEmail: recipientEmail,
   };
 };
 
@@ -452,8 +490,100 @@ const updateAdminCredentials = async (adminId, { email, newPassword, currentPass
   return updated;
 };
 
+/**
+ * Generate a short-lived signed token allowing a newly created guest checkout user
+ * to set their own account password immediately after checkout.
+ */
+const generatePasswordSetupToken = (userId, email) => {
+  return jwt.sign(
+    {
+      id: userId,
+      email,
+      purpose: 'GUEST_PASSWORD_SETUP',
+    },
+    JWT_ACCESS_SECRET,
+    { expiresIn: '24h' }
+  );
+};
+
+/**
+ * Set password (and optional email) for a newly auto-created guest checkout customer
+ */
+const setupGuestPassword = async (token, newPassword, optionalEmail = null) => {
+  let decoded;
+  try {
+    decoded = jwt.verify(token, JWT_ACCESS_SECRET);
+  } catch (err) {
+    throw new AppError('Password setup session has expired. Please use Forgot Password or Change Password.', 400);
+  }
+
+  if (!decoded || decoded.purpose !== 'GUEST_PASSWORD_SETUP' || !decoded.id) {
+    throw new AppError('Invalid password setup token.', 400);
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: decoded.id },
+    include: { profile: true },
+  });
+
+  if (!user || !user.isActive) {
+    throw new AppError('Account not found or inactive.', 404);
+  }
+
+  const updateData = {
+    passwordHash: await hashPassword(newPassword),
+  };
+
+  if (optionalEmail && optionalEmail.trim()) {
+    const cleanEmail = optionalEmail.trim().toLowerCase();
+    if (cleanEmail !== user.email) {
+      const existingEmail = await prisma.user.findFirst({
+        where: {
+          email: cleanEmail,
+          NOT: { id: user.id },
+        },
+      });
+      if (existingEmail) {
+        throw new AppError('This email address is already linked to another account.', 409);
+      }
+      updateData.email = cleanEmail;
+    }
+  }
+
+  const updatedUser = await prisma.user.update({
+    where: { id: user.id },
+    data: updateData,
+    include: { profile: true },
+  });
+
+  const tokens = generateTokens(updatedUser);
+
+  const sanitizedUser = {
+    id: updatedUser.id,
+    email: updatedUser.email,
+    phone: updatedUser.phone,
+    role: updatedUser.role,
+    profile: updatedUser.profile
+      ? {
+          firstName: updatedUser.profile.firstName,
+          lastName: updatedUser.profile.lastName,
+          displayName: updatedUser.profile.displayName,
+          avatarUrl: updatedUser.profile.avatarUrl,
+        }
+      : null,
+  };
+
+  return {
+    user: sanitizedUser,
+    tokens,
+    message: 'Password saved! You can now sign in anytime using your mobile number or email.',
+  };
+};
+
 module.exports = {
   generateTokens,
+  generatePasswordSetupToken,
+  setupGuestPassword,
   register,
   login,
   refresh,

@@ -1,5 +1,14 @@
 const prisma = require('../config/database');
 
+const CONFIRMED_ORDER_STATUSES = [
+  'CONFIRMED',
+  'PROCESSING',
+  'PACKED',
+  'SHIPPED',
+  'OUT_FOR_DELIVERY',
+  'DELIVERED',
+];
+
 /**
  * Aggregates live executive dashboard metrics from MySQL
  */
@@ -25,11 +34,13 @@ const getDashboardStats = async () => {
     bestSellingProducts,
     recentOrdersForChart,
   ] = await Promise.all([
-    // Total Orders
-    prisma.order.count(),
-    // Pending Orders
+    // Total Confirmed Orders
     prisma.order.count({
-      where: { status: { in: ['PENDING_PAYMENT', 'CONFIRMED', 'PROCESSING'] } },
+      where: { status: { in: CONFIRMED_ORDER_STATUSES } },
+    }),
+    // Pending Dispatch Orders (confirmed/processing)
+    prisma.order.count({
+      where: { status: { in: ['CONFIRMED', 'PROCESSING', 'PACKED'] } },
     }),
     // Delivered Orders
     prisma.order.count({ where: { status: 'DELIVERED' } }),

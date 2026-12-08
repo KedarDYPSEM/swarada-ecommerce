@@ -6,9 +6,19 @@ import { formatPrice } from '../lib/utils';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 
+const CONFIRMED_ORDER_STATUSES = new Set([
+  'CONFIRMED',
+  'PROCESSING',
+  'PACKED',
+  'SHIPPED',
+  'OUT_FOR_DELIVERY',
+  'DELIVERED',
+]);
+
 export const CustomerOrders = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('confirmed');
 
   useEffect(() => {
     const fetchOrders = async () => {
@@ -33,20 +43,53 @@ export const CustomerOrders = () => {
     );
   }
 
+  const confirmedOrders = orders.filter((o) => CONFIRMED_ORDER_STATUSES.has(o.status));
+  const cancelledOrders = orders.filter((o) => !CONFIRMED_ORDER_STATUSES.has(o.status));
+  const displayedOrders = activeTab === 'confirmed' ? confirmedOrders : cancelledOrders;
+
   return (
     <div className="space-y-6">
-      <div className="border-b border-neutral-100 pb-4">
-        <h1 className="text-xl font-heading font-bold text-[#641B32]">
-          My Orders & History
-        </h1>
-        <p className="text-xs text-[#594E4E] mt-0.5">
-          Track fulfillment status, courier tracking, and view order receipts.
-        </p>
+      <div className="border-b border-neutral-100 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-heading font-bold text-[#641B32]">
+            My Orders & History
+          </h1>
+          <p className="text-xs text-[#594E4E] mt-0.5">
+            Track fulfillment status, courier tracking, and view order receipts.
+          </p>
+        </div>
+
+        {cancelledOrders.length > 0 && (
+          <div className="inline-flex rounded-xs border border-neutral-200 bg-neutral-50 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setActiveTab('confirmed')}
+              className={`px-3 py-1.5 rounded-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'confirmed'
+                  ? 'bg-[#641B32] text-white shadow-2xs'
+                  : 'text-neutral-600 hover:text-[#641B32]'
+              }`}
+            >
+              Confirmed ({confirmedOrders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('cancelled')}
+              className={`px-3 py-1.5 rounded-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'cancelled'
+                  ? 'bg-[#641B32] text-white shadow-2xs'
+                  : 'text-neutral-600 hover:text-[#641B32]'
+              }`}
+            >
+              Cancelled / Unpaid ({cancelledOrders.length})
+            </button>
+          </div>
+        )}
       </div>
 
-      {orders.length > 0 ? (
+      {displayedOrders.length > 0 ? (
         <div className="space-y-4">
-          {orders.map((order) => (
+          {displayedOrders.map((order) => (
             <div
               key={order.id}
               className="border border-neutral-200 rounded-xs p-5 bg-white shadow-xs space-y-4 hover:border-[#641B32] transition-colors"

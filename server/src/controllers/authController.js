@@ -151,7 +151,6 @@ const forgotPassword = async (req, res, next) => {
       message: result.message,
       data: {
         emailSent: result.emailSent,
-        temporaryPassword: result.temporaryPassword,
         userEmail: result.userEmail,
       },
     });
@@ -171,6 +170,27 @@ const resetPassword = async (req, res, next) => {
     res.status(200).json({
       status: 'success',
       message: result.message,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * Set Password for Guest Checkout Customer Controller
+ */
+const setupGuestPassword = async (req, res, next) => {
+  try {
+    const { token, password, email } = req.body;
+    const { user, tokens, message } = await authService.setupGuestPassword(token, password, email);
+
+    res.cookie('access_token', tokens.accessToken, getCookieOptions(15 * 60 * 1000));
+    res.cookie('refresh_token', tokens.refreshToken, getCookieOptions(7 * 24 * 60 * 60 * 1000));
+
+    res.status(200).json({
+      status: 'success',
+      message,
+      data: { user, accessToken: tokens.accessToken },
     });
   } catch (err) {
     next(err);
@@ -203,5 +223,6 @@ module.exports = {
   changePassword,
   forgotPassword,
   resetPassword,
+  setupGuestPassword,
   updateAdminCredentials,
 };

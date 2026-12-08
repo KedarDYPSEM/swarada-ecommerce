@@ -183,6 +183,20 @@ const adminService = {
     return res.data;
   },
 
+  // Notifications
+  getNotifications: async (limit = 20) => {
+    const res = await api.get('/admin/notifications', { params: { limit } });
+    return res.data;
+  },
+  markNotificationRead: async (id) => {
+    const res = await api.patch(`/admin/notifications/${id}/read`);
+    return res.data;
+  },
+  markAllNotificationsRead: async () => {
+    const res = await api.patch('/admin/notifications/read-all');
+    return res.data;
+  },
+
   // Settings & Menu Management
   getSettings: async () => {
     const res = await api.get('/settings');
@@ -194,6 +208,10 @@ const adminService = {
   },
   getPublicSettings: async () => {
     const res = await api.get('/settings/public');
+    return res.data;
+  },
+  testEmailSettings: async (to) => {
+    const res = await api.post('/settings/test-email', { to });
     return res.data;
   },
 };
