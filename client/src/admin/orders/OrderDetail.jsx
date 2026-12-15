@@ -136,14 +136,29 @@ export const OrderDetail = () => {
   };
 
   const handlePrintLabel = () => {
+    const labelEl = document.getElementById('shipping-label-printable');
+    if (!labelEl) {
+      window.print();
+      return;
+    }
+
+    const existingPrintRoot = document.getElementById('swarada-print-root');
+    if (existingPrintRoot) existingPrintRoot.remove();
+
+    const printRoot = document.createElement('div');
+    printRoot.id = 'swarada-print-root';
+    const clone = labelEl.cloneNode(true);
+    printRoot.appendChild(clone);
+    document.body.appendChild(printRoot);
     document.body.classList.add('print-label-mode');
+
     const cleanup = () => {
       document.body.classList.remove('print-label-mode');
+      printRoot.remove();
       window.removeEventListener('afterprint', cleanup);
     };
     window.addEventListener('afterprint', cleanup);
     window.print();
-    setTimeout(cleanup, 1500);
   };
 
   if (loading) {
@@ -533,15 +548,15 @@ export const OrderDetail = () => {
               {/* Row 2: Blank Space -> To Address + All Ordered Product Photos */}
               <div className="border-b-[3px] border-black p-4 min-h-[260px] flex flex-col justify-between gap-4">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-0.5 text-[15px] leading-snug text-black font-semibold">
-                    <div className="font-bold text-base">To,</div>
-                    <div className="font-extrabold text-base uppercase">{order.shippingName}</div>
+                  <div className="min-w-0 flex-1 break-words space-y-0.5 text-[14px] leading-snug text-black font-semibold">
+                    <div className="font-bold text-[15px]">To,</div>
+                    <div className="font-extrabold text-[15px] uppercase">{order.shippingName}</div>
                     <div>{order.shippingAddressLine1 || order.shippingAddress1}</div>
                     {(order.shippingAddressLine2 || order.shippingAddress2) && (
                       <div>{order.shippingAddressLine2 || order.shippingAddress2}</div>
                     )}
                     {order.shippingLandmark && (
-                      <div className="text-sm font-normal">Landmark: {order.shippingLandmark}</div>
+                      <div className="text-[13px] font-normal">Landmark: {order.shippingLandmark}</div>
                     )}
                     <div className="font-extrabold">
                       {order.shippingCity}, {order.shippingState} {order.shippingPincode}
