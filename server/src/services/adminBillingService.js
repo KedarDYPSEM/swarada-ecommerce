@@ -1,0 +1,540 @@
+const prisma = require('../config/database');
+const { AppError } = require('../middleware/errorHandler');
+
+const CONTACTS_SETTING_KEY = 'whatsapp_billing_contacts';
+const CUSTOM_PRODUCT_SKU = 'WA-CUSTOM';
+const CUSTOM_PRODUCT_SLUG = 'swarada-whatsapp-custom-item';
+const WA_META_START = '[WA_BILL_META]';
+const WA_META_END = '[/WA_BILL_META]';
+
+const normalizePhone = (raw = '') => {
+  const digits = String(raw).replace(/\D/g, '');
+  if (digits.length === 10) return digits;
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+  if (digits.length > 10) return digits.slice(-10);
+  return digits;
+};
+
+const readSavedContacts = async () => {
+  const row = await prisma.setting.findUnique({ where: { key: CONTACTS_SETTING_KEY } });
+  if (!row || !row.value) return [];
+  try {
+    const parsed = JSON.parse(row.value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeSavedContacts = async (contacts) => {
+  const value = JSON.stringify(contacts);
+  await prisma.setting.upsert({
+    where: { key: CONTACTS_SETTING_KEY },
+    update: { value, group: 'billing' },
+    create: { key: CONTACTS_SETTING_KEY, value, group: 'billing' },
+  });
+};
+
+const upsertSavedContact = async ({ name, phone, lastAddress = null }) => {
+  const cleanPhone = normalizePhone(phone);
+  const cleanName = String(name || '').trim();
+  if (!cleanPhone || cleanPhone.length < 10) return null;
+
+  const existing = await readSavedContacts();
+  const idx = existing.findIndex((c) => normalizePhone(c.phone) === cleanPhone);
+  const entry = {
+    id: idx >= 0 ? existing[idx].id : `c_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    name: cleanName || (idx >= 0 ? existing[idx].name : cleanPhone),
+    phone: cleanPhone,
+    lastAddress: lastAddress || (idx >= 0 ? existing[idx].lastAddress : null),
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (idx >= 0) {
+    existing[idx] = entry;
+  } else {
+    existing.unshift(entry);
+  }
+
+  await writeSavedContacts(existing.slice(0, 3000));
+  return entry;
+};
+
+/**
+ * List merged Phone Contacts + Store Customers + Past WhatsApp Buyers
+ */
+const listContacts = async () => {
+  const [savedContacts, customers, recentOrders] = await Promise.all([
+    readSavedContacts(),
+    prisma.user.findMany({
+      where: { role: 'CUSTOMER' },
+      take: 300,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        phone: true,
+        email: true,
+        profile: { select: { firstName: true, lastName: true } },
+        addresses: { take: 1, orderBy: { isDefault: 'desc' } },
+      },
+    }),
+    prisma.order.findMany({
+      take: 300,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        shippingName: true,
+        shippingPhone: true,
+        shippingAddressLine1: true,
+        shippingAddressLine2: true,
+        shippingLandmark: true,
+        shippingCity: true,
+        shippingState: true,
+        shippingPincode: true,
+      },
+    }),
+  ]);
+
+  const byPhone = new Map();
+
+  for (const c of savedContacts) {
+    const clean = normalizePhone(c.phone);
+    if (!clean) continue;
+    byPhone.set(clean, {
+      id: c.id,
+      name: c.name || clean,
+      phone: clean,
+      source: 'PHONE_CONTACT',
+      lastAddress: c.lastAddress || null,
+      saved: true,
+    });
+  }
+
+  for (const ord of recentOrders) {
+    const clean = normalizePhone(ord.shippingPhone);
+    if (!clean || clean.length < 10) continue;
+    const addr = {
+      shippingName: ord.shippingName,
+      shippingPhone: clean,
+      shippingAddressLine1: ord.shippingAddressLine1,
+      shippingAddressLine2: ord.shippingAddressLine2 || '',
+      shippingLandmark: ord.shippingLandmark || '',
+      shippingCity: ord.shippingCity,
+      shippingState: ord.shippingState,
+      shippingPincode: ord.shippingPincode,
+    };
+    if (byPhone.has(clean)) {
+      const cur = byPhone.get(clean);
+      if (!cur.lastAddress) cur.lastAddress = addr;
+    } else {
+      byPhone.set(clean, {
+        id: `ord_${clean}`,
+        name: ord.shippingName || clean,
+        phone: clean,
+        source: 'ORDER_HISTORY',
+        lastAddress: addr,
+        saved: false,
+      });
+    }
+  }
+
+  for (const u of customers) {
+    const clean = normalizePhone(u.phone || u.addresses?.[0]?.phone);
+    if (!clean || clean.length < 10) continue;
+    if (byPhone.has(clean)) continue;
+    const fullName = [u.profile?.firstName, u.profile?.lastName].filter(Boolean).join(' ').trim();
+    const a = u.addresses?.[0];
+    byPhone.set(clean, {
+      id: `usr_${u.id}`,
+      name: fullName || a?.fullName || clean,
+      phone: clean,
+      source: 'CUSTOMER',
+      lastAddress: a
+        ? {
+            shippingName: a.fullName || fullName,
+            shippingPhone: clean,
+            shippingAddressLine1: a.addressLine1,
+            shippingAddressLine2: a.addressLine2 || '',
+            shippingLandmark: a.landmark || '',
+            shippingCity: a.city,
+            shippingState: a.state,
+            shippingPincode: a.pincode,
+          }
+        : null,
+      saved: false,
+    });
+  }
+
+  return Array.from(byPhone.values()).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+};
+
+const importContacts = async (incoming = []) => {
+  if (!Array.isArray(incoming) || incoming.length === 0) {
+    throw new AppError('No contacts provided to import.', 400);
+  }
+
+  const existing = await readSavedContacts();
+  const map = new Map();
+  for (const c of existing) {
+    const clean = normalizePhone(c.phone);
+    if (clean) map.set(clean, c);
+  }
+
+  let added = 0;
+  let updated = 0;
+  for (const item of incoming) {
+    const clean = normalizePhone(item.phone);
+    const name = String(item.name || '').trim();
+    if (!clean || clean.length < 10) continue;
+
+    if (map.has(clean)) {
+      const prev = map.get(clean);
+      if (name && name !== prev.name) {
+        map.set(clean, { ...prev, name, updatedAt: new Date().toISOString() });
+        updated++;
+      }
+    } else {
+      map.set(clean, {
+        id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        name: name || clean,
+        phone: clean,
+        lastAddress: null,
+        updatedAt: new Date().toISOString(),
+      });
+      added++;
+    }
+  }
+
+  const merged = Array.from(map.values()).slice(0, 3000);
+  await writeSavedContacts(merged);
+  return { total: merged.length, added, updated };
+};
+
+const deleteContact = async (contactId) => {
+  const existing = await readSavedContacts();
+  const filtered = existing.filter((c) => c.id !== contactId);
+  await writeSavedContacts(filtered);
+  return { deleted: existing.length - filtered.length };
+};
+
+const getOrCreateCustomProduct = async (tx) => {
+  let prod = await tx.product.findUnique({ where: { slug: CUSTOM_PRODUCT_SLUG } });
+  if (!prod) {
+    prod = await tx.product.create({
+      data: {
+        name: 'WhatsApp Custom Order Item',
+        slug: CUSTOM_PRODUCT_SLUG,
+        sku: CUSTOM_PRODUCT_SKU,
+        mrp: 0,
+        sellingPrice: 0,
+        gstRate: 5,
+        isActive: false,
+        stockQuantity: 999999,
+      },
+    });
+  }
+  return prod;
+};
+
+/**
+ * Create a WhatsApp Custom Billing Order (saved as CONFIRMED so it counts in Orders to be Shipped)
+ */
+const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
+  const {
+    shippingName,
+    shippingPhone,
+    shippingAddressLine1,
+    shippingAddressLine2 = '',
+    shippingLandmark = '',
+    shippingCity,
+    shippingState = 'Maharashtra',
+    shippingPincode,
+    items = [],
+    discountAmount = 0,
+    shippingAmount = 0,
+    paymentChannel = 'UPI / GPay / PhonePe',
+    paymentStatus = 'PAID',
+    utrNumber = '',
+    paymentScreenshotUrl = '',
+    notes = '',
+    deductStock = true,
+    saveContact = true,
+  } = payload;
+
+  if (!shippingName || !String(shippingName).trim()) {
+    throw new AppError('Customer name is required.', 400);
+  }
+  const cleanPhone = normalizePhone(shippingPhone);
+  if (!cleanPhone || cleanPhone.length < 10) {
+    throw new AppError('Valid 10-digit customer phone number is required.', 400);
+  }
+  if (!shippingAddressLine1 || !String(shippingAddressLine1).trim()) {
+    throw new AppError('Customer delivery address is required.', 400);
+  }
+  if (!shippingCity || !String(shippingCity).trim()) {
+    throw new AppError('City / District is required.', 400);
+  }
+  if (!shippingPincode || !/^\d{6}$/.test(String(shippingPincode).trim())) {
+    throw new AppError('Valid 6-digit pincode is required.', 400);
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new AppError('Please add at least one product to the bill.', 400);
+  }
+
+  const parsedItems = items.map((item, idx) => {
+    const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
+    const price = parseFloat(item.unitPrice);
+    if (!Number.isFinite(price) || price < 0) {
+      throw new AppError(`Invalid price for item #${idx + 1}.`, 400);
+    }
+    const lineTotal = +(qty * price).toFixed(2);
+    const gstAmount = +(lineTotal - lineTotal / 1.05).toFixed(2);
+    return {
+      productId: item.productId ? parseInt(item.productId, 10) : null,
+      variantId: item.variantId ? parseInt(item.variantId, 10) : null,
+      productName: String(item.productName || 'Handloom Saree').trim(),
+      productSku: String(item.productSku || `WA-${idx + 1}`).trim(),
+      variantLabel: item.variantLabel ? String(item.variantLabel).trim() : '',
+      imageUrl: item.imageUrl ? String(item.imageUrl).trim() : '',
+      quantity: qty,
+      unitPrice: +price.toFixed(2),
+      gstAmount,
+      total: lineTotal,
+    };
+  });
+
+  const subtotal = +parsedItems.reduce((sum, it) => sum + it.total, 0).toFixed(2);
+  const disc = Math.max(0, parseFloat(discountAmount) || 0);
+  const ship = Math.max(0, parseFloat(shippingAmount) || 0);
+  const gstSum = +parsedItems.reduce((sum, it) => sum + it.gstAmount, 0).toFixed(2);
+  const totalAmount = Math.max(0, +(subtotal - disc + ship).toFixed(2));
+
+  const isCod = /cod|cash on delivery/i.test(paymentChannel);
+  const dbPaymentMethod = isCod ? 'COD' : 'RAZORPAY';
+  const dbPaymentStatus = isCod ? 'PENDING' : paymentStatus === 'PENDING' ? 'PENDING' : 'PAID';
+
+  const now = new Date();
+  const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  const orderNumber = `SW-WA-${stamp}-${rand}`;
+
+  const createdOrder = await prisma.$transaction(async (tx) => {
+    let customProduct = null;
+    const resolvedItems = [];
+
+    for (const item of parsedItems) {
+      let targetProductId = item.productId;
+      let targetVariantId = item.variantId;
+
+      if (targetProductId) {
+        const exists = await tx.product.findUnique({ where: { id: targetProductId } });
+        if (!exists) {
+          targetProductId = null;
+          targetVariantId = null;
+        }
+      }
+
+      if (!targetProductId) {
+        if (!customProduct) customProduct = await getOrCreateCustomProduct(tx);
+        targetProductId = customProduct.id;
+        targetVariantId = null;
+      }
+
+      if (targetVariantId) {
+        const vExists = await tx.productVariant.findUnique({ where: { id: targetVariantId } });
+        if (!vExists) targetVariantId = null;
+      }
+
+      resolvedItems.push({
+        ...item,
+        productId: targetProductId,
+        variantId: targetVariantId,
+      });
+    }
+
+    const meta = {
+      source: 'WHATSAPP_BILLING',
+      paymentChannel,
+      utrNumber: utrNumber ? String(utrNumber).trim() : '',
+      paymentScreenshotUrl: paymentScreenshotUrl ? String(paymentScreenshotUrl).trim() : '',
+      itemImages: resolvedItems.map((it) => ({
+        imageUrl: it.imageUrl || '',
+        variantLabel: it.variantLabel || '',
+      })),
+    };
+
+    const humanNote = [
+      'WhatsApp Billing Order',
+      paymentChannel ? `Payment: ${paymentChannel}` : '',
+      utrNumber ? `Ref/UTR: ${utrNumber}` : '',
+      notes ? `Note: ${notes}` : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
+
+    const adminNotes = `${humanNote}\n${WA_META_START}${JSON.stringify(meta)}${WA_META_END}`;
+
+    const order = await tx.order.create({
+      data: {
+        orderNumber,
+        status: 'CONFIRMED',
+        confirmedAt: now,
+        shippingName: String(shippingName).trim(),
+        shippingPhone: cleanPhone,
+        shippingAddressLine1: String(shippingAddressLine1).trim(),
+        shippingAddressLine2: shippingAddressLine2 ? String(shippingAddressLine2).trim() : null,
+        shippingLandmark: shippingLandmark ? String(shippingLandmark).trim() : null,
+        shippingCity: String(shippingCity).trim(),
+        shippingState: String(shippingState || 'Maharashtra').trim(),
+        shippingPincode: String(shippingPincode).trim(),
+        subtotal,
+        discountAmount: disc,
+        shippingAmount: ship,
+        gstAmount: gstSum,
+        totalAmount,
+        paymentMethod: dbPaymentMethod,
+        paymentStatus: dbPaymentStatus,
+        notes: notes ? String(notes).trim() : 'Booked via WhatsApp Admin Billing',
+        adminNotes,
+        items: {
+          create: resolvedItems.map((it) => ({
+            productId: it.productId,
+            variantId: it.variantId,
+            productName: it.variantLabel ? `${it.productName} (${it.variantLabel})` : it.productName,
+            productSku: it.productSku,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            gstAmount: it.gstAmount,
+            total: it.total,
+          })),
+        },
+        payments: {
+          create: {
+            amount: totalAmount,
+            currency: 'INR',
+            status: dbPaymentStatus === 'PAID' ? 'CAPTURED' : 'CREATED',
+            method: paymentChannel,
+            rawResponse: {
+              source: 'WHATSAPP_BILLING',
+              createdByAdminId: adminUserId,
+              paymentChannel,
+              utrNumber: meta.utrNumber,
+              paymentScreenshotUrl: meta.paymentScreenshotUrl,
+            },
+          },
+        },
+      },
+      include: {
+        items: {
+          include: {
+            product: { include: { images: true, variants: true } },
+            variant: true,
+          },
+        },
+        payments: true,
+        shipment: true,
+      },
+    });
+
+    if (deductStock) {
+      for (const it of resolvedItems) {
+        if (customProduct && it.productId === customProduct.id) continue;
+
+        if (it.variantId) {
+          const v = await tx.productVariant.findUnique({ where: { id: it.variantId } });
+          if (v && v.stockQuantity > 0) {
+            const dec = Math.min(v.stockQuantity, it.quantity);
+            await tx.productVariant.update({
+              where: { id: it.variantId },
+              data: { stockQuantity: { decrement: dec } },
+            });
+          }
+        }
+
+        const p = await tx.product.findUnique({ where: { id: it.productId } });
+        if (p && p.stockQuantity > 0) {
+          const dec = Math.min(p.stockQuantity, it.quantity);
+          const updatedProd = await tx.product.update({
+            where: { id: it.productId },
+            data: { stockQuantity: { decrement: dec } },
+          });
+          await tx.inventory.updateMany({
+            where: { productId: it.productId, quantity: { gte: dec } },
+            data: { quantity: { decrement: dec } },
+          });
+          await tx.inventoryMovement.create({
+            data: {
+              productId: it.productId,
+              variantId: it.variantId,
+              movementType: 'SALE',
+              quantity: dec,
+              balanceAfter: updatedProd.stockQuantity,
+              referenceType: 'WHATSAPP_BILLING',
+              referenceId: order.id,
+              createdById: adminUserId,
+              notes: `WhatsApp bill #${orderNumber}`,
+            },
+          });
+        }
+      }
+    }
+
+    return order;
+  });
+
+  if (saveContact) {
+    await upsertSavedContact({
+      name: shippingName,
+      phone: cleanPhone,
+      lastAddress: {
+        shippingName: String(shippingName).trim(),
+        shippingPhone: cleanPhone,
+        shippingAddressLine1: String(shippingAddressLine1).trim(),
+        shippingAddressLine2: shippingAddressLine2 ? String(shippingAddressLine2).trim() : '',
+        shippingLandmark: shippingLandmark ? String(shippingLandmark).trim() : '',
+        shippingCity: String(shippingCity).trim(),
+        shippingState: String(shippingState || 'Maharashtra').trim(),
+        shippingPincode: String(shippingPincode).trim(),
+      },
+    });
+  }
+
+  return createdOrder;
+};
+
+/**
+ * List WhatsApp Billing orders for quick history & reprinting
+ */
+const listWhatsAppOrders = async (limit = 25) => {
+  return prisma.order.findMany({
+    where: {
+      OR: [
+        { orderNumber: { startsWith: 'SW-WA-' } },
+        { adminNotes: { contains: WA_META_START } },
+      ],
+    },
+    take: Math.min(100, Math.max(1, parseInt(limit, 10) || 25)),
+    orderBy: { createdAt: 'desc' },
+    include: {
+      items: {
+        include: {
+          product: { include: { images: true, variants: true } },
+          variant: true,
+        },
+      },
+      payments: true,
+      shipment: true,
+    },
+  });
+};
+
+module.exports = {
+  listContacts,
+  importContacts,
+  upsertSavedContact,
+  deleteContact,
+  createWhatsAppOrder,
+  listWhatsAppOrders,
+};

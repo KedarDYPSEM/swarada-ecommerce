@@ -46,6 +46,7 @@ import BannerManager from '../admin/banners/BannerManager';
 import SettingsManager from '../admin/settings/SettingsManager';
 import ReviewManager from '../admin/reviews/ReviewManager';
 import ReportsManager from '../admin/reports/ReportsManager';
+import WhatsAppBilling from '../admin/billing/WhatsAppBilling';
 
 export const AppRoutes = () => {
   return (
@@ -110,6 +111,7 @@ export const AppRoutes = () => {
         <Route path="categories" element={<CategoryManager />} />
         <Route path="orders" element={<OrderList />} />
         <Route path="orders/:id" element={<OrderDetail />} />
+        <Route path="billing" element={<WhatsAppBilling />} />
         <Route path="customers" element={<CustomerList />} />
         <Route path="coupons" element={<CouponManager />} />
         <Route path="banners" element={<BannerManager />} />

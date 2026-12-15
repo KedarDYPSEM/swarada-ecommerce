@@ -19,6 +19,7 @@ import {
   Bell,
   CheckCheck,
   Volume2,
+  Receipt,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import adminService from '../services/adminService';
@@ -162,6 +163,7 @@ export const AdminLayout = () => {
     { label: 'Products', path: '/admin/products', icon: Package },
     { label: 'Categories', path: '/admin/categories', icon: Layers },
     { label: 'Orders', path: '/admin/orders', icon: ShoppingBag },
+    { label: 'WhatsApp Billing', path: '/admin/billing', icon: Receipt },
     { label: 'Customers', path: '/admin/customers', icon: Users },
     { label: 'Coupons & Discounts', path: '/admin/coupons', icon: Tag },
     { label: 'Banners & Hero', path: '/admin/banners', icon: Image },

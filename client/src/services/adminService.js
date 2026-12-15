@@ -214,6 +214,32 @@ const adminService = {
     const res = await api.post('/settings/test-email', { to });
     return res.data;
   },
+
+  // WhatsApp Custom Billing (Admin Only)
+  getBillingContacts: async () => {
+    const res = await api.get('/admin/billing/contacts');
+    return res.data;
+  },
+  saveBillingContact: async (data) => {
+    const res = await api.post('/admin/billing/contacts', data);
+    return res.data;
+  },
+  importBillingContacts: async (contacts) => {
+    const res = await api.post('/admin/billing/contacts/import', { contacts });
+    return res.data;
+  },
+  deleteBillingContact: async (id) => {
+    const res = await api.delete(`/admin/billing/contacts/${id}`);
+    return res.data;
+  },
+  getWhatsAppOrders: async (limit = 25) => {
+    const res = await api.get('/admin/billing/orders', { params: { limit } });
+    return res.data;
+  },
+  createWhatsAppOrder: async (orderData) => {
+    const res = await api.post('/admin/billing/orders', orderData);
+    return res.data;
+  },
 };
 
 export const adminOrderService = adminService;

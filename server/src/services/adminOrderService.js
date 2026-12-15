@@ -71,7 +71,7 @@ const getOrderDetails = async (id) => {
       items: {
         include: {
           product: {
-            include: { images: true },
+            include: { images: true, variants: true },
           },
           variant: true,
         },

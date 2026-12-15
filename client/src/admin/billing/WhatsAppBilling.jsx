@@ -1,0 +1,1491 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  MessageCircle,
+  UserPlus,
+  Upload,
+  Smartphone,
+  Search,
+  ClipboardPaste,
+  Plus,
+  Trash2,
+  Printer,
+  FileText,
+  Truck,
+  CheckCircle2,
+  Package,
+  CreditCard,
+  Image as ImageIcon,
+  ExternalLink,
+  X,
+  Loader2,
+  Sparkles,
+} from 'lucide-react';
+import adminService from '../../services/adminService';
+import { formatPrice, getProductCoverImage, DEFAULT_PRODUCT_IMAGE } from '../../lib/utils';
+import { Button } from '../../components/ui/Button';
+import {
+  parseIndianAddressBlock,
+  parseContactsFile,
+  buildWhatsAppChatUrl,
+  normalizeIndianPhone,
+  parseWhatsAppMeta,
+} from './billingUtils';
+import SwaradaShippingLabel, { printPrintableElement, resolveOrderItemImage } from '../components/SwaradaShippingLabel';
+import SwaradaBillReceipt from '../components/SwaradaBillReceipt';
+
+const PAYMENT_CHANNELS = [
+  'UPI / GPay / PhonePe',
+  'Bank Transfer (IMPS/NEFT)',
+  'Cash',
+  'Razorpay Link',
+  'COD (Cash on Delivery)',
+];
+
+const createEmptyItem = (index = 1) => ({
+  key: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+  productId: null,
+  variantId: null,
+  productName: '',
+  productSku: `WA-${index}`,
+  variantLabel: '',
+  imageUrl: '',
+  quantity: 1,
+  unitPrice: '',
+  uploading: false,
+});
+
+export const WhatsAppBilling = () => {
+  // Contacts Directory State
+  const [contacts, setContacts] = useState([]);
+  const [contactsLoading, setContactsLoading] = useState(false);
+  const [contactQuery, setContactQuery] = useState('');
+  const [showContactDropdown, setShowContactDropdown] = useState(false);
+  const [contactNotice, setContactNotice] = useState(null);
+  const [selectedContact, setSelectedContact] = useState(null);
+  const vcfInputRef = useRef(null);
+  const contactBoxRef = useRef(null);
+
+  // Raw Address Paste Box
+  const [rawAddressPaste, setRawAddressPaste] = useState('');
+  const [parseFeedback, setParseFeedback] = useState('');
+
+  // Customer & Shipping Address Form
+  const [shippingName, setShippingName] = useState('');
+  const [shippingPhone, setShippingPhone] = useState('');
+  const [shippingPincode, setShippingPincode] = useState('');
+  const [shippingCity, setShippingCity] = useState('');
+  const [shippingState, setShippingState] = useState('Maharashtra');
+  const [shippingAddressLine1, setShippingAddressLine1] = useState('');
+  const [shippingAddressLine2, setShippingAddressLine2] = useState('');
+  const [shippingLandmark, setShippingLandmark] = useState('');
+  const [saveContact, setSaveContact] = useState(true);
+
+  // Catalog Search & Line Items
+  const [catalogProducts, setCatalogProducts] = useState([]);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [showCatalogDropdown, setShowCatalogDropdown] = useState(false);
+  const catalogBoxRef = useRef(null);
+  const [items, setItems] = useState([createEmptyItem(1)]);
+  const [deductStock, setDeductStock] = useState(true);
+
+  // Pricing & Payment
+  const [discountAmount, setDiscountAmount] = useState('0');
+  const [shippingAmount, setShippingAmount] = useState('0');
+  const [paymentChannel, setPaymentChannel] = useState(PAYMENT_CHANNELS[0]);
+  const [paymentStatus, setPaymentStatus] = useState('PAID');
+  const [utrNumber, setUtrNumber] = useState('');
+  const [paymentScreenshotUrl, setPaymentScreenshotUrl] = useState('');
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [notes, setNotes] = useState('');
+  const proofInputRef = useRef(null);
+
+  // Submit & Created Order Preview / History
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [recentOrders, setRecentOrders] = useState([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [previewOrder, setPreviewOrder] = useState(null);
+  const [previewTab, setPreviewTab] = useState('label'); // 'label' | 'bill'
+
+  const loadInitialData = async () => {
+    setContactsLoading(true);
+    setLoadingOrders(true);
+    try {
+      const [contactsRes, productsRes, ordersRes] = await Promise.all([
+        adminService.getBillingContacts().catch(() => ({ data: [] })),
+        adminService.getProducts({ limit: 150 }).catch(() => ({ data: [] })),
+        adminService.getWhatsAppOrders(25).catch(() => ({ data: [] })),
+      ]);
+      setContacts(contactsRes?.data || []);
+      setCatalogProducts(productsRes?.data || []);
+      setRecentOrders(ordersRes?.data || []);
+    } finally {
+      setContactsLoading(false);
+      setLoadingOrders(false);
+    }
+  };
+
+  useEffect(() => {
+    loadInitialData();
+  }, []);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (contactBoxRef.current && !contactBoxRef.current.contains(e.target)) {
+        setShowContactDropdown(false);
+      }
+      if (catalogBoxRef.current && !catalogBoxRef.current.contains(e.target)) {
+        setShowCatalogDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  // Filtered Contacts by Name or Phone
+  const filteredContacts = useMemo(() => {
+    const q = contactQuery.trim().toLowerCase();
+    if (!q) return contacts.slice(0, 40);
+    return contacts
+      .filter(
+        (c) =>
+          (c.name || '').toLowerCase().includes(q) ||
+          (c.phone || '').includes(q.replace(/\D/g, '') || q)
+      )
+      .slice(0, 40);
+  }, [contacts, contactQuery]);
+
+  // Filtered Catalog Products
+  const filteredCatalog = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    if (!q) return catalogProducts.slice(0, 25);
+    return catalogProducts
+      .filter(
+        (p) =>
+          p.isActive !== false &&
+          ((p.name || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q))
+      )
+      .slice(0, 25);
+  }, [catalogProducts, catalogSearch]);
+
+  const handleSelectContact = (c) => {
+    setSelectedContact(c);
+    setContactQuery(`${c.name} (${c.phone})`);
+    setShippingName(c.name || '');
+    setShippingPhone(c.phone || '');
+    setShowContactDropdown(false);
+    if (c.lastAddress) {
+      setContactNotice({
+        type: 'info',
+        text: `Loaded ${c.name} (${c.phone}). Previous address available.`,
+        lastAddress: c.lastAddress,
+      });
+    } else {
+      setContactNotice({
+        type: 'info',
+        text: `Selected ${c.name} (${c.phone}). Click "Open WhatsApp Chat" to get saree photo & address.`,
+      });
+    }
+  };
+
+  const applySavedAddress = (addr) => {
+    if (!addr) return;
+    setShippingName(addr.shippingName || shippingName);
+    setShippingPhone(addr.shippingPhone || shippingPhone);
+    setShippingAddressLine1(addr.shippingAddressLine1 || '');
+    setShippingAddressLine2(addr.shippingAddressLine2 || '');
+    setShippingLandmark(addr.shippingLandmark || '');
+    setShippingCity(addr.shippingCity || '');
+    setShippingState(addr.shippingState || 'Maharashtra');
+    setShippingPincode(addr.shippingPincode || '');
+  };
+
+  // Native Android Chrome Contact Picker API
+  const handlePickNativePhoneContact = async () => {
+    if (!('contacts' in navigator && 'select' in navigator.contacts)) {
+      setContactNotice({
+        type: 'warn',
+        text: 'Direct phone contact picker works on Android Chrome. On desktop/laptop, click "Import Contacts (.vcf/.csv)" once to search all your phone contacts by name!',
+      });
+      return;
+    }
+
+    try {
+      const selected = await navigator.contacts.select(['name', 'tel'], { multiple: false });
+      if (!selected || selected.length === 0) return;
+      const picked = selected[0];
+      const name = picked.name?.[0] || '';
+      const rawTel = picked.tel?.[0] || '';
+      const phone = normalizeIndianPhone(rawTel);
+
+      if (phone) {
+        setShippingName(name);
+        setShippingPhone(phone);
+        setContactQuery(`${name} (${phone})`);
+        setSelectedContact({ name, phone });
+        setContactNotice({
+          type: 'success',
+          text: `Picked "${name}" (${phone}) from phone contacts.`,
+        });
+        adminService.saveBillingContact({ name, phone }).then(() => {
+          adminService.getBillingContacts().then((r) => setContacts(r?.data || [])).catch(() => {});
+        }).catch(() => {});
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        setContactNotice({
+          type: 'warn',
+          text: 'Could not read phone contact. Try importing .vcf/.csv or entering phone directly.',
+        });
+      }
+    }
+  };
+
+  // Import .vcf or Google Contacts .csv
+  const handleContactsFileImport = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseContactsFile(text, file.name);
+      if (parsed.length === 0) {
+        setContactNotice({
+          type: 'warn',
+          text: 'No valid contacts with 10-digit phone numbers were found in that file.',
+        });
+        return;
+      }
+      const res = await adminService.importBillingContacts(parsed);
+      const refreshed = await adminService.getBillingContacts();
+      setContacts(refreshed?.data || []);
+      setContactNotice({
+        type: 'success',
+        text: `Imported ${res?.data?.added || parsed.length} contacts (${res?.data?.total || parsed.length} total searchable by name).`,
+      });
+    } catch (err) {
+      setContactNotice({
+        type: 'warn',
+        text: err.response?.data?.message || 'Failed to import contacts file.',
+      });
+    } finally {
+      if (vcfInputRef.current) vcfInputRef.current.value = '';
+    }
+  };
+
+  // Parse pasted raw WhatsApp address
+  const handleExtractAddress = (textToParse = rawAddressPaste) => {
+    const parsed = parseIndianAddressBlock(textToParse);
+    if (parsed.shippingName) setShippingName(parsed.shippingName);
+    if (parsed.shippingPhone) setShippingPhone(parsed.shippingPhone);
+    if (parsed.shippingPincode) setShippingPincode(parsed.shippingPincode);
+    if (parsed.shippingCity) setShippingCity(parsed.shippingCity);
+    if (parsed.shippingState) setShippingState(parsed.shippingState);
+    if (parsed.shippingAddressLine1) setShippingAddressLine1(parsed.shippingAddressLine1);
+    if (parsed.shippingAddressLine2 !== undefined) setShippingAddressLine2(parsed.shippingAddressLine2);
+    if (parsed.shippingLandmark !== undefined) setShippingLandmark(parsed.shippingLandmark);
+
+    const foundParts = [];
+    if (parsed.shippingName) foundParts.push('Name');
+    if (parsed.shippingPhone) foundParts.push('Phone');
+    if (parsed.shippingPincode) foundParts.push('Pincode');
+    if (parsed.shippingCity) foundParts.push('City');
+    setParseFeedback(
+      foundParts.length > 0
+        ? `Extracted: ${foundParts.join(', ')} — verify fields below.`
+        : 'Could not auto-detect fields cleanly; please adjust fields below.'
+    );
+  };
+
+  // Upload image helper (file input or Ctrl+V pasted screenshot)
+  const uploadFileAndGetUrl = async (file) => {
+    const res = await adminService.uploadImage(file);
+    if (res?.data?.url) {
+      return res.data.url.replace(/^https?:\/\/[^/]+(\/uploads\/)/i, '$1');
+    }
+    throw new Error('Upload response missing URL');
+  };
+
+  const handleItemPhotoUpload = async (itemKey, file) => {
+    if (!file) return;
+    setItems((prev) => prev.map((it) => (it.key === itemKey ? { ...it, uploading: true } : it)));
+    try {
+      const url = await uploadFileAndGetUrl(file);
+      setItems((prev) => prev.map((it) => (it.key === itemKey ? { ...it, imageUrl: url, uploading: false } : it)));
+    } catch {
+      setItems((prev) => prev.map((it) => (it.key === itemKey ? { ...it, uploading: false } : it)));
+      setFormError('Failed to upload item photo. Please try again.');
+    }
+  };
+
+  const handleItemPaste = (itemKey, e) => {
+    const clipItems = e.clipboardData?.items;
+    if (!clipItems) return;
+    for (const ci of clipItems) {
+      if (ci.type && ci.type.startsWith('image/')) {
+        const file = ci.getAsFile();
+        if (file) {
+          e.preventDefault();
+          handleItemPhotoUpload(itemKey, file);
+          break;
+        }
+      }
+    }
+  };
+
+  const handleProofUpload = async (file) => {
+    if (!file) return;
+    setUploadingProof(true);
+    try {
+      const url = await uploadFileAndGetUrl(file);
+      setPaymentScreenshotUrl(url);
+    } catch {
+      setFormError('Failed to upload payment transaction screenshot.');
+    } finally {
+      setUploadingProof(false);
+    }
+  };
+
+  const handleProofPaste = (e) => {
+    const clipItems = e.clipboardData?.items;
+    if (!clipItems) return;
+    for (const ci of clipItems) {
+      if (ci.type && ci.type.startsWith('image/')) {
+        const file = ci.getAsFile();
+        if (file) {
+          e.preventDefault();
+          handleProofUpload(file);
+          break;
+        }
+      }
+    }
+  };
+
+  const handleAddCatalogProduct = (product, variant = null) => {
+    const imgUrl = variant?.imageUrl || getProductCoverImage(product, '');
+    const basePrice = parseFloat(product.sellingPrice) || 0;
+    const adj = parseFloat(variant?.priceAdjustment) || 0;
+    const unitPrice = Math.max(0, basePrice + adj);
+
+    const newItem = {
+      key: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      productId: product.id,
+      variantId: variant?.id || null,
+      productName: product.name,
+      productSku: variant?.sku || product.sku,
+      variantLabel: variant?.variantValue || '',
+      imageUrl: imgUrl,
+      quantity: 1,
+      unitPrice: String(unitPrice),
+      uploading: false,
+    };
+
+    setItems((prev) => {
+      // Replace single pristine blank row if untouched
+      if (prev.length === 1 && !prev[0].productName && !prev[0].unitPrice && !prev[0].imageUrl) {
+        return [newItem];
+      }
+      return [...prev, newItem];
+    });
+    setCatalogSearch('');
+    setShowCatalogDropdown(false);
+  };
+
+  const updateItemField = (key, field, value) => {
+    setItems((prev) => prev.map((it) => (it.key === key ? { ...it, [field]: value } : it)));
+  };
+
+  const removeItem = (key) => {
+    setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.key !== key) : prev));
+  };
+
+  // Calculations
+  const subtotal = items.reduce((sum, it) => {
+    const qty = Math.max(1, parseInt(it.quantity, 10) || 1);
+    const price = parseFloat(it.unitPrice) || 0;
+    return sum + qty * price;
+  }, 0);
+  const discNum = Math.max(0, parseFloat(discountAmount) || 0);
+  const shipNum = Math.max(0, parseFloat(shippingAmount) || 0);
+  const grandTotal = Math.max(0, subtotal - discNum + shipNum);
+
+  const handlePaymentChannelChange = (ch) => {
+    setPaymentChannel(ch);
+    if (/cod/i.test(ch)) {
+      setPaymentStatus('PENDING');
+    } else {
+      setPaymentStatus('PAID');
+    }
+  };
+
+  const handleResetForm = () => {
+    setRawAddressPaste('');
+    setParseFeedback('');
+    setShippingName('');
+    setShippingPhone('');
+    setShippingPincode('');
+    setShippingCity('');
+    setShippingState('Maharashtra');
+    setShippingAddressLine1('');
+    setShippingAddressLine2('');
+    setShippingLandmark('');
+    setSelectedContact(null);
+    setContactQuery('');
+    setItems([createEmptyItem(1)]);
+    setDiscountAmount('0');
+    setShippingAmount('0');
+    setPaymentChannel(PAYMENT_CHANNELS[0]);
+    setPaymentStatus('PAID');
+    setUtrNumber('');
+    setPaymentScreenshotUrl('');
+    setNotes('');
+    setFormError('');
+  };
+
+  const handleSubmitOrder = async (e) => {
+    e.preventDefault();
+    setFormError('');
+
+    if (!shippingName.trim()) return setFormError('Please enter customer name.');
+    const cleanPhone = normalizeIndianPhone(shippingPhone);
+    if (!cleanPhone || cleanPhone.length < 10) {
+      return setFormError('Please enter a valid 10-digit mobile number.');
+    }
+    if (!shippingAddressLine1.trim()) return setFormError('Please enter shipping street address.');
+    if (!shippingCity.trim()) return setFormError('Please enter city / district.');
+    if (!/^\d{6}$/.test(shippingPincode.trim())) return setFormError('Please enter a valid 6-digit pincode.');
+
+    const validItems = items.filter((it) => it.productName.trim() || parseFloat(it.unitPrice) > 0 || it.imageUrl);
+    if (validItems.length === 0) {
+      return setFormError('Please add at least one product with name and price.');
+    }
+    for (let i = 0; i < validItems.length; i++) {
+      if (!validItems[i].productName.trim()) {
+        return setFormError(`Please enter a product name for item #${i + 1}.`);
+      }
+      if (validItems[i].unitPrice === '' || parseFloat(validItems[i].unitPrice) < 0) {
+        return setFormError(`Please enter a valid price for "${validItems[i].productName}".`);
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await adminService.createWhatsAppOrder({
+        shippingName: shippingName.trim(),
+        shippingPhone: cleanPhone,
+        shippingAddressLine1: shippingAddressLine1.trim(),
+        shippingAddressLine2: shippingAddressLine2.trim(),
+        shippingLandmark: shippingLandmark.trim(),
+        shippingCity: shippingCity.trim(),
+        shippingState: shippingState.trim() || 'Maharashtra',
+        shippingPincode: shippingPincode.trim(),
+        items: validItems.map((it) => ({
+          productId: it.productId,
+          variantId: it.variantId,
+          productName: it.productName.trim(),
+          productSku: it.productSku.trim(),
+          variantLabel: it.variantLabel.trim(),
+          imageUrl: it.imageUrl,
+          quantity: Math.max(1, parseInt(it.quantity, 10) || 1),
+          unitPrice: parseFloat(it.unitPrice) || 0,
+        })),
+        discountAmount: discNum,
+        shippingAmount: shipNum,
+        paymentChannel,
+        paymentStatus,
+        utrNumber: utrNumber.trim(),
+        paymentScreenshotUrl,
+        notes: notes.trim(),
+        deductStock,
+        saveContact,
+      });
+
+      const created = res?.data;
+      if (created) {
+        setRecentOrders((prev) => [created, ...prev]);
+        setPreviewOrder(created);
+        setPreviewTab('label');
+        handleResetForm();
+        adminService.getBillingContacts().then((r) => setContacts(r?.data || [])).catch(() => {});
+      }
+    } catch (err) {
+      setFormError(err.response?.data?.message || 'Failed to create WhatsApp billing order.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const activePhoneForChat = normalizeIndianPhone(shippingPhone || selectedContact?.phone || '');
+  const whatsAppUrl = buildWhatsAppChatUrl(activePhoneForChat);
+
+  return (
+    <div className="space-y-6 max-w-6xl">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <span className="text-xs font-semibold tracking-widest uppercase text-[#C5A05A]">
+            Admin-Only WhatsApp Desk
+          </span>
+          <h1 className="text-2xl font-heading font-bold text-[#292323]">
+            WhatsApp Custom Billing & Shipping Label
+          </h1>
+          <p className="text-xs text-neutral-500 mt-0.5">
+            Select phone contact, open WhatsApp chat to copy product photo & address, create bill, print label & track dispatch.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Link
+            to="/admin/orders?status=CONFIRMED"
+            className="inline-flex items-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white hover:bg-neutral-50 rounded text-xs font-semibold text-neutral-700"
+          >
+            <Truck className="w-4 h-4 text-[#641B32]" />
+            <span>Orders to Ship</span>
+          </Link>
+          <a
+            href="https://web.whatsapp.com"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#25D366] hover:bg-[#1EB956] text-white rounded text-xs font-bold shadow-xs"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>Open WhatsApp Web</span>
+          </a>
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmitOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left 7 Cols: Contact Picker + Address Paste + Product Photos */}
+        <div className="lg:col-span-7 space-y-5">
+          {/* 1. Phone Contacts & Open WhatsApp Chat */}
+          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-[#641B32]" />
+                <h2 className="text-sm font-bold text-[#292323]">
+                  1. Choose Customer from Phone Contacts
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePickNativePhoneContact}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-[#C5A05A]" />
+                  <span>Pick Phone Contact</span>
+                </button>
+
+                <input
+                  ref={vcfInputRef}
+                  type="file"
+                  accept=".vcf,.csv,text/vcard,text/csv"
+                  onChange={handleContactsFileImport}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => vcfInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-700 text-[11px] font-semibold cursor-pointer"
+                  title="Export your phone contacts (.vcf or Google Contacts .csv) and import once"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#641B32]" />
+                  <span>Import Contacts (.vcf / .csv)</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+              <div ref={contactBoxRef} className="relative flex-1">
+                <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={contactQuery}
+                  onFocus={() => setShowContactDropdown(true)}
+                  onChange={(e) => {
+                    setContactQuery(e.target.value);
+                    setShowContactDropdown(true);
+                  }}
+                  placeholder={
+                    contactsLoading
+                      ? 'Loading contacts...'
+                      : `Search ${contacts.length} contacts by phone contact name or number...`
+                  }
+                  className="w-full pl-9 pr-8 py-2 border border-neutral-300 rounded text-xs focus:outline-none focus:border-[#641B32]"
+                />
+                {contactQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setContactQuery('');
+                      setSelectedContact(null);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {showContactDropdown && (
+                  <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-neutral-200 rounded-md shadow-lg max-h-60 overflow-y-auto divide-y divide-neutral-100">
+                    {filteredContacts.length === 0 ? (
+                      <div className="p-3 text-xs text-neutral-500 text-center">
+                        No matching contact found. Import a `.vcf`/`.csv` file or type details below.
+                      </div>
+                    ) : (
+                      filteredContacts.map((c) => (
+                        <button
+                          key={`${c.id}-${c.phone}`}
+                          type="button"
+                          onClick={() => handleSelectContact(c)}
+                          className="w-full px-3 py-2 text-left hover:bg-amber-50/60 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                        >
+                          <div>
+                            <div className="font-bold text-neutral-900">{c.name}</div>
+                            <div className="text-[11px] font-mono text-neutral-500">{c.phone}</div>
+                          </div>
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600">
+                            {c.source === 'PHONE_CONTACT'
+                              ? 'Phone Contact'
+                              : c.source === 'ORDER_HISTORY'
+                              ? 'Past Order'
+                              : 'Customer'}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <a
+                href={whatsAppUrl}
+                target="_blank"
+                rel="noreferrer"
+                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded text-xs font-bold shadow-xs transition-colors shrink-0 ${
+                  activePhoneForChat.length >= 10
+                    ? 'bg-[#25D366] hover:bg-[#1EB956] text-white'
+                    : 'bg-neutral-200 text-neutral-600 hover:bg-neutral-300'
+                }`}
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>
+                  {activePhoneForChat.length >= 10
+                    ? `Open Chat (${activePhoneForChat})`
+                    : 'Open WhatsApp'}
+                </span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+
+            {contactNotice && (
+              <div
+                className={`p-2.5 rounded border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  contactNotice.type === 'warn'
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : contactNotice.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-neutral-50 border-neutral-200 text-neutral-700'
+                }`}
+              >
+                <span>{contactNotice.text}</span>
+                {contactNotice.lastAddress && (
+                  <button
+                    type="button"
+                    onClick={() => applySavedAddress(contactNotice.lastAddress)}
+                    className="px-2.5 py-1 rounded bg-[#641B32] text-white text-[11px] font-semibold hover:bg-[#7B1E35] cursor-pointer"
+                  >
+                    Fill Last Used Address
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 2. Paste Address & Auto-Extract */}
+          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ClipboardPaste className="w-4 h-4 text-[#641B32]" />
+                <h2 className="text-sm font-bold text-[#292323]">
+                  2. Paste Address (Name, Phone, Pincode, Address)
+                </h2>
+              </div>
+              {rawAddressPaste && (
+                <button
+                  type="button"
+                  onClick={() => handleExtractAddress(rawAddressPaste)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#641B32] text-white text-[11px] font-semibold hover:bg-[#7B1E35] cursor-pointer"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>Auto-Fill Fields</span>
+                </button>
+              )}
+            </div>
+
+            <div>
+              <textarea
+                rows={3}
+                value={rawAddressPaste}
+                onChange={(e) => setRawAddressPaste(e.target.value)}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData?.getData('text');
+                  if (pasted) {
+                    setTimeout(() => handleExtractAddress(pasted), 20);
+                  }
+                }}
+                placeholder={`Paste WhatsApp address here...\nExample:\nPriya Deshmukh\nFlat 204, Sai Residency, Rajarampuri 4th Lane\nKolhapur, Maharashtra - 416008\nMobile: 9876543210`}
+                className="w-full p-3 border border-dashed border-[#641B32]/40 bg-[#FAF7F2] rounded text-xs focus:outline-none focus:border-[#641B32]"
+              />
+              {parseFeedback && (
+                <p className="text-[11px] text-emerald-700 font-medium mt-1">{parseFeedback}</p>
+              )}
+            </div>
+
+            {/* Editable Parsed Address Fields */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold text-neutral-700 mb-1">
+                  Customer Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={shippingName}
+                  onChange={(e) => setShippingName(e.target.value)}
+                  placeholder="Full Name"
+                  className="w-full px-3 py-2 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-neutral-700 mb-1">
+                  Phone Number <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={shippingPhone}
+                  onChange={(e) => setShippingPhone(e.target.value)}
+                  placeholder="10-digit WhatsApp / Mobile"
+                  className="w-full px-3 py-2 border border-neutral-300 rounded font-mono focus:outline-none focus:border-[#641B32]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-neutral-700 mb-1">
+                  Address Line 1 <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={shippingAddressLine1}
+                  onChange={(e) => setShippingAddressLine1(e.target.value)}
+                  placeholder="House / Flat / Building / Street"
+                  className="w-full px-3 py-2 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-neutral-700 mb-1">
+                  Address Line 2 / Area
+                </label>
+                <input
+                  type="text"
+                  value={shippingAddressLine2}
+                  onChange={(e) => setShippingAddressLine2(e.target.value)}
+                  placeholder="Colony / Locality / Taluka"
+                  className="w-full px-3 py-2 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-neutral-700 mb-1">Landmark</label>
+                <input
+                  type="text"
+                  value={shippingLandmark}
+                  onChange={(e) => setShippingLandmark(e.target.value)}
+                  placeholder="Near temple / chowk (optional)"
+                  className="w-full px-3 py-2 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-neutral-700 mb-1">
+                  City / District <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={shippingCity}
+                  onChange={(e) => setShippingCity(e.target.value)}
+                  placeholder="e.g. Kolhapur, Pune"
+                  className="w-full px-3 py-2 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold text-neutral-700 mb-1">State</label>
+                  <input
+                    type="text"
+                    value={shippingState}
+                    onChange={(e) => setShippingState(e.target.value)}
+                    placeholder="Maharashtra"
+                    className="w-full px-2.5 py-2 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-neutral-700 mb-1">
+                    Pincode <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={6}
+                    value={shippingPincode}
+                    onChange={(e) => setShippingPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="416013"
+                    className="w-full px-2.5 py-2 border border-neutral-300 rounded font-mono font-bold focus:outline-none focus:border-[#641B32]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs text-neutral-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={saveContact}
+                onChange={(e) => setSaveContact(e.target.checked)}
+                className="accent-[#641B32]"
+              />
+              <span>Save this customer & address to Phone Contacts directory</span>
+            </label>
+          </div>
+
+          {/* 3. Ordered Products & WhatsApp Product Photos */}
+          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Package className="w-4 h-4 text-[#641B32]" />
+                <h2 className="text-sm font-bold text-[#292323]">
+                  3. Ordered Sarees & Product Photos ({items.length})
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setItems((prev) => [...prev, createEmptyItem(prev.length + 1)])}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#641B32] hover:bg-[#7B1E35] text-white text-[11px] font-semibold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Custom Item</span>
+              </button>
+            </div>
+
+            {/* Quick Search Catalog to Add Existing Product/Variant */}
+            <div ref={catalogBoxRef} className="relative">
+              <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={catalogSearch}
+                onFocus={() => setShowCatalogDropdown(true)}
+                onChange={(e) => {
+                  setCatalogSearch(e.target.value);
+                  setShowCatalogDropdown(true);
+                }}
+                placeholder="Quick add from website catalog by Saree Name or SKU..."
+                className="w-full pl-9 pr-3 py-2 border border-neutral-300 rounded text-xs focus:outline-none focus:border-[#641B32]"
+              />
+
+              {showCatalogDropdown && filteredCatalog.length > 0 && (
+                <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-neutral-200 rounded-md shadow-xl max-h-72 overflow-y-auto divide-y divide-neutral-100">
+                  {filteredCatalog.map((prod) => (
+                    <div key={prod.id} className="p-2.5 space-y-1.5 hover:bg-neutral-50">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <img
+                            src={getProductCoverImage(prod)}
+                            alt={prod.name}
+                            className="w-9 h-11 object-cover rounded border border-neutral-200"
+                          />
+                          <div>
+                            <div className="text-xs font-bold text-neutral-900">{prod.name}</div>
+                            <div className="text-[10px] font-mono text-neutral-500">
+                              SKU: {prod.sku} • {formatPrice(prod.sellingPrice)}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleAddCatalogProduct(prod, null)}
+                          className="px-2.5 py-1 rounded bg-[#641B32] text-white text-[10px] font-semibold hover:bg-[#7B1E35] cursor-pointer shrink-0"
+                        >
+                          + Add Product
+                        </button>
+                      </div>
+
+                      {prod.variants && prod.variants.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pl-11">
+                          {prod.variants.map((v) => (
+                            <button
+                              key={v.id}
+                              type="button"
+                              onClick={() => handleAddCatalogProduct(prod, v)}
+                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-neutral-300 bg-white hover:border-[#641B32] text-[10px] font-medium cursor-pointer"
+                            >
+                              {v.imageUrl && (
+                                <img
+                                  src={v.imageUrl}
+                                  alt={v.variantValue}
+                                  className="w-3.5 h-3.5 rounded-sm object-cover"
+                                />
+                              )}
+                              <span>{v.variantValue}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Line Item Cards (supports Photo Upload + Ctrl+V Screenshot Paste from WhatsApp!) */}
+            <div className="space-y-3">
+              {items.map((item, idx) => (
+                <div
+                  key={item.key}
+                  onPaste={(e) => handleItemPaste(item.key, e)}
+                  className="p-3.5 rounded-lg border border-neutral-200 bg-neutral-50/70 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#641B32]">
+                      Item #{idx + 1}
+                    </span>
+                    {items.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.key)}
+                        className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
+                        title="Remove item"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    {/* Photo Upload & Paste Box */}
+                    <div className="sm:w-28 shrink-0 space-y-1.5">
+                      <label className="block w-full h-32 border-2 border-dashed border-neutral-300 hover:border-[#641B32] rounded bg-white overflow-hidden cursor-pointer relative group">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleItemPhotoUpload(item.key, f);
+                            e.target.value = '';
+                          }}
+                        />
+                        {item.uploading ? (
+                          <div className="w-full h-full flex flex-col items-center justify-center text-[10px] text-neutral-500">
+                            <Loader2 className="w-5 h-5 animate-spin text-[#641B32] mb-1" />
+                            <span>Uploading...</span>
+                          </div>
+                        ) : item.imageUrl ? (
+                          <img
+                            src={item.imageUrl}
+                            alt={item.productName || 'Product'}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center text-neutral-500">
+                            <ImageIcon className="w-5 h-5 mb-1 text-[#641B32]" />
+                            <span className="text-[10px] font-semibold">Upload / Paste Photo</span>
+                            <span className="text-[9px] text-neutral-400">Ctrl+V supported</span>
+                          </div>
+                        )}
+                      </label>
+                      {item.imageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => updateItemField(item.key, 'imageUrl', '')}
+                          className="w-full text-[10px] text-neutral-500 hover:text-rose-600 cursor-pointer"
+                        >
+                          Remove Photo
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Item Fields */}
+                    <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                      <div className="sm:col-span-2">
+                        <label className="block font-semibold text-neutral-700 mb-1">
+                          Product Name <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={item.productName}
+                          onChange={(e) => updateItemField(item.key, 'productName', e.target.value)}
+                          placeholder="e.g. Pure Yeola Paithani / WhatsApp Saree"
+                          className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-neutral-700 mb-1">
+                          Color / Variant Note
+                        </label>
+                        <input
+                          type="text"
+                          value={item.variantLabel}
+                          onChange={(e) => updateItemField(item.key, 'variantLabel', e.target.value)}
+                          placeholder="e.g. Purple, Peacock Border"
+                          className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-neutral-700 mb-1">SKU</label>
+                        <input
+                          type="text"
+                          value={item.productSku}
+                          onChange={(e) => updateItemField(item.key, 'productSku', e.target.value)}
+                          placeholder="WA-1"
+                          className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 rounded font-mono focus:outline-none focus:border-[#641B32]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-neutral-700 mb-1">Qty</label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={item.quantity}
+                          onChange={(e) => updateItemField(item.key, 'quantity', e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-neutral-700 mb-1">
+                          Price per Unit (₹) <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={item.unitPrice}
+                          onChange={(e) => updateItemField(item.key, 'unitPrice', e.target.value)}
+                          placeholder="e.g. 999"
+                          className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 rounded font-bold focus:outline-none focus:border-[#641B32]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs text-neutral-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={deductStock}
+                onChange={(e) => setDeductStock(e.target.checked)}
+                className="accent-[#641B32]"
+              />
+              <span>Deduct stock from website inventory when catalog products are selected</span>
+            </label>
+          </div>
+        </div>
+
+        {/* Right 5 Cols: Payment Method, Transaction Screenshot & Bill Summary */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* 4. Payment Method & Optional Screenshot */}
+          <div
+            onPaste={handleProofPaste}
+            className="bg-white rounded-lg border border-neutral-200 shadow-xs p-5 space-y-4"
+          >
+            <div className="flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-[#641B32]" />
+              <h2 className="text-sm font-bold text-[#292323]">
+                4. Payment Details (Proof Optional)
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="col-span-2">
+                <label className="block font-semibold text-neutral-700 mb-1">Payment Method</label>
+                <select
+                  value={paymentChannel}
+                  onChange={(e) => handlePaymentChannelChange(e.target.value)}
+                  className="w-full px-3 py-2 border border-neutral-300 rounded bg-white font-medium focus:outline-none focus:border-[#641B32]"
+                >
+                  {PAYMENT_CHANNELS.map((ch) => (
+                    <option key={ch} value={ch}>
+                      {ch}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-neutral-700 mb-1">Payment Status</label>
+                <select
+                  value={paymentStatus}
+                  onChange={(e) => setPaymentStatus(e.target.value)}
+                  className="w-full px-3 py-2 border border-neutral-300 rounded bg-white font-semibold focus:outline-none focus:border-[#641B32]"
+                >
+                  <option value="PAID">Paid</option>
+                  <option value="PENDING">Pending / COD</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-neutral-700 mb-1">
+                  UTR / Txn Ref (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={utrNumber}
+                  onChange={(e) => setUtrNumber(e.target.value)}
+                  placeholder="Optional UTR No."
+                  className="w-full px-3 py-2 border border-neutral-300 rounded font-mono focus:outline-none focus:border-[#641B32]"
+                />
+              </div>
+            </div>
+
+            {/* Optional Transaction Screenshot Upload */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-neutral-700">
+                  Transaction Screenshot <span className="text-neutral-400 font-normal">(Optional)</span>
+                </span>
+                {paymentScreenshotUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentScreenshotUrl('')}
+                    className="text-[11px] text-rose-600 hover:underline cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+
+              <input
+                ref={proofInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleProofUpload(f);
+                  e.target.value = '';
+                }}
+              />
+
+              {paymentScreenshotUrl ? (
+                <div className="border border-emerald-300 bg-emerald-50/40 rounded p-2 flex items-center gap-3">
+                  <img
+                    src={paymentScreenshotUrl}
+                    alt="Payment proof"
+                    className="w-16 h-20 object-cover rounded border border-neutral-300"
+                  />
+                  <div className="text-xs text-emerald-800 space-y-1">
+                    <div className="font-bold flex items-center gap-1">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Payment screenshot attached</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => proofInputRef.current?.click()}
+                      className="text-[11px] underline text-[#641B32] cursor-pointer"
+                    >
+                      Change photo
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => proofInputRef.current?.click()}
+                  disabled={uploadingProof}
+                  className="w-full py-4 border-2 border-dashed border-neutral-300 hover:border-[#641B32] rounded bg-neutral-50 flex flex-col items-center justify-center text-xs text-neutral-600 cursor-pointer"
+                >
+                  {uploadingProof ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin text-[#641B32] mb-1" />
+                      <span>Uploading transaction screenshot...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-5 h-5 text-[#641B32] mb-1" />
+                      <span className="font-semibold">Upload Payment Photo or Paste (Ctrl+V)</span>
+                      <span className="text-[10px] text-neutral-400 mt-0.5">
+                        Not mandatory — you can create bill & label without this
+                      </span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 5. Totals & Submit */}
+          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-5 space-y-4">
+            <h2 className="text-sm font-bold text-[#292323]">5. Bill Totals & Order Dispatch</h2>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold text-neutral-700 mb-1">Discount (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={discountAmount}
+                  onChange={(e) => setDiscountAmount(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-neutral-700 mb-1">Shipping Fee (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={shippingAmount}
+                  onChange={(e) => setShippingAmount(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="block font-semibold text-neutral-700 mb-1">Order Note (Optional)</label>
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="e.g. Blouse fall/pico requested on WhatsApp"
+                  className="w-full px-3 py-1.5 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-neutral-200 pt-3 space-y-1.5 text-xs">
+              <div className="flex justify-between text-neutral-600">
+                <span>Subtotal</span>
+                <span>{formatPrice(subtotal)}</span>
+              </div>
+              {discNum > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Discount</span>
+                  <span>- {formatPrice(discNum)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-neutral-600">
+                <span>Shipping</span>
+                <span>{shipNum === 0 ? 'FREE' : formatPrice(shipNum)}</span>
+              </div>
+              <div className="flex justify-between text-base font-extrabold text-[#641B32] pt-2 border-t border-neutral-200">
+                <span>Grand Total</span>
+                <span>{formatPrice(grandTotal)}</span>
+              </div>
+            </div>
+
+            {formError && (
+              <div className="p-2.5 rounded bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                {formError}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <Button
+                type="submit"
+                disabled={submitting}
+                className="w-full bg-[#641B32] hover:bg-[#7B1E35] text-white py-2.5 text-xs font-bold"
+              >
+                {submitting
+                  ? 'Saving Order & Generating Bill...'
+                  : 'Create Order (To Be Shipped) & Print Label / Bill'}
+              </Button>
+              <button
+                type="button"
+                onClick={handleResetForm}
+                className="w-full py-2 border border-neutral-300 rounded text-xs font-medium text-neutral-600 hover:bg-neutral-50 cursor-pointer"
+              >
+                Clear Form
+              </button>
+            </div>
+          </div>
+        </div>
+      </form>
+
+      {/* Recent WhatsApp Orders History */}
+      <div className="bg-white rounded-lg border border-neutral-200 shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-bold text-[#292323]">
+              Recent WhatsApp Billing Orders ({recentOrders.length})
+            </h2>
+            <p className="text-[11px] text-neutral-500">
+              All created bills count under Total Orders & Pending Dispatch ("Orders to be Shipped").
+            </p>
+          </div>
+          <Link to="/admin/orders" className="text-xs font-semibold text-[#641B32] hover:underline">
+            View All Orders →
+          </Link>
+        </div>
+
+        {loadingOrders ? (
+          <div className="p-8 text-center text-xs text-neutral-500">Loading recent bills...</div>
+        ) : recentOrders.length === 0 ? (
+          <div className="p-8 text-center text-xs text-neutral-500">
+            No WhatsApp bills created yet. Create your first bill above!
+          </div>
+        ) : (
+          <div className="divide-y divide-neutral-100">
+            {recentOrders.map((ord) => {
+              const { meta } = parseWhatsAppMeta(ord.adminNotes);
+              return (
+                <div
+                  key={ord.id}
+                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-neutral-50"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="flex -space-x-2">
+                      {(ord.items || []).slice(0, 3).map((it, idx) => (
+                        <img
+                          key={it.id || idx}
+                          src={resolveOrderItemImage(it, idx, meta) || DEFAULT_PRODUCT_IMAGE}
+                          alt={it.productName}
+                          className="w-10 h-12 object-cover rounded border border-white shadow-xs"
+                        />
+                      ))}
+                    </div>
+                    <div className="text-xs space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-[#641B32]">#{ord.orderNumber}</span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
+                          {ord.status}
+                        </span>
+                        <span className="text-[11px] text-neutral-500">
+                          {meta?.paymentChannel || ord.paymentMethod} ({ord.paymentStatus})
+                        </span>
+                      </div>
+                      <div className="font-bold text-neutral-900">
+                        {ord.shippingName} • <span className="font-mono">{ord.shippingPhone}</span>
+                      </div>
+                      <div className="text-[11px] text-neutral-500">
+                        {ord.shippingCity} – {ord.shippingPincode} • {ord.items?.length || 0} item(s) •{' '}
+                        <span className="font-bold text-neutral-800">{formatPrice(ord.totalAmount)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewOrder(ord);
+                        setPreviewTab('label');
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#641B32] text-white text-[11px] font-semibold hover:bg-[#7B1E35] cursor-pointer"
+                    >
+                      <Truck className="w-3.5 h-3.5" />
+                      <span>Shipping Label</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewOrder(ord);
+                        setPreviewTab('bill');
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-neutral-300 bg-white text-neutral-800 text-[11px] font-semibold hover:bg-neutral-50 cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>View Bill</span>
+                    </button>
+                    <Link
+                      to={`/admin/orders/${ord.id}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-neutral-300 bg-white text-neutral-700 text-[11px] font-medium hover:bg-neutral-50"
+                    >
+                      <span>Order Page</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </Link>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Preview & Print Modal (Shipping Label + Bill) */}
+      {previewOrder && (
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-lg max-w-2xl w-full p-5 space-y-4 shadow-2xl my-8">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPreviewTab('label')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                    previewTab === 'label'
+                      ? 'bg-[#641B32] text-white'
+                      : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                  }`}
+                >
+                  <Truck className="w-4 h-4" />
+                  <span>Shipping Label</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewTab('bill')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                    previewTab === 'bill'
+                      ? 'bg-[#641B32] text-white'
+                      : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                  }`}
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Bill / Receipt</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    printPrintableElement(
+                      previewTab === 'label' ? 'wa-shipping-label-printable' : 'wa-bill-receipt-printable'
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-neutral-900 hover:bg-black text-white rounded text-xs font-bold cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>{previewTab === 'label' ? 'Print Label' : 'Print Bill'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewOrder(null)}
+                  className="px-3 py-1.5 border border-neutral-300 rounded text-xs font-medium text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            {previewTab === 'label' ? (
+              <SwaradaShippingLabel order={previewOrder} id="wa-shipping-label-printable" />
+            ) : (
+              <SwaradaBillReceipt order={previewOrder} id="wa-bill-receipt-printable" />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default WhatsAppBilling;

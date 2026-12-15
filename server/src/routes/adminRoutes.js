@@ -10,6 +10,7 @@ const adminCategory = require('../controllers/adminCategoryController');
 const adminBanner = require('../controllers/adminBannerController');
 const reviewController = require('../controllers/reviewController');
 const reportController = require('../controllers/reportController');
+const adminBilling = require('../controllers/adminBillingController');
 
 const router = express.Router();
 
@@ -70,5 +71,13 @@ router.delete('/reviews/:id', reviewController.deleteReview);
 
 // Reports
 router.get('/reports/sales', reportController.getSalesReport);
+
+// WhatsApp Custom Billing (Admin Only)
+router.get('/billing/contacts', adminBilling.listContacts);
+router.post('/billing/contacts', adminBilling.saveContact);
+router.post('/billing/contacts/import', adminBilling.importContacts);
+router.delete('/billing/contacts/:id', adminBilling.deleteContact);
+router.get('/billing/orders', adminBilling.listWhatsAppOrders);
+router.post('/billing/orders', adminBilling.createWhatsAppOrder);
 
 module.exports = router;
