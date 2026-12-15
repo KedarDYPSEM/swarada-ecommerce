@@ -210,9 +210,12 @@ export const WhatsAppBilling = () => {
 
   const handlePickNativePhoneContact = async () => {
     if (!hasNativeContactPicker) {
+      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
       setContactNotice({
         type: 'warn',
-        text: 'This browser / Home-Screen shortcut does not expose Phone Contacts directly (supported only inside Google Chrome on Android with Contacts permission enabled). Best fix: Export a .vcf file from your Phone Contacts / Google Contacts once and click "Import Contacts (.vcf / .csv)" — then all phone contacts stay saved here permanently!',
+        text: isIOS
+          ? 'On iPhone, Apple disables Contact Picker by default. You can either: (1) Export contacts in iPhone Contacts app (Lists -> Hold "All Contacts" -> Export -> Save to Files) and tap "Import Contacts (.vcf / .csv)" once, OR (2) Enable it in iPhone Settings -> Safari -> Advanced -> Feature Flags -> Contact Picker API.'
+          : 'This browser / Home-Screen shortcut does not allow live contact reading directly (supported only on Android Google Chrome). Export a .vcf file from your Phone Contacts once and click "Import Contacts (.vcf / .csv)" to load all contacts!',
       });
       return;
     }
@@ -295,10 +298,22 @@ export const WhatsAppBilling = () => {
       const res = await adminService.importBillingContacts(parsed);
       const refreshed = await adminService.getBillingContacts();
       setContacts(refreshed?.data || []);
-      setContactNotice({
-        type: 'success',
-        text: `Imported ${res?.data?.added || parsed.length} contacts (${res?.data?.total || parsed.length} total searchable by name).`,
-      });
+      if (parsed.length === 1) {
+        const single = parsed[0];
+        setShippingName(single.name || '');
+        setShippingPhone(single.phone || '');
+        setContactQuery(`${single.name} (${single.phone})`);
+        setSelectedContact(single);
+        setContactNotice({
+          type: 'success',
+          text: `Imported and selected "${single.name}" (${single.phone}).`,
+        });
+      } else {
+        setContactNotice({
+          type: 'success',
+          text: `Imported ${res?.data?.added ?? parsed.length} new contacts (${res?.data?.total ?? parsed.length} total searchable by name).`,
+        });
+      }
     } catch (err) {
       setContactNotice({
         type: 'warn',
@@ -631,7 +646,7 @@ export const WhatsAppBilling = () => {
                 <input
                   ref={vcfInputRef}
                   type="file"
-                  accept=".vcf,.csv,text/vcard,text/csv"
+                  accept=".vcf,.csv,text/vcard,text/x-vcard,text/csv"
                   onChange={handleContactsFileImport}
                   className="hidden"
                 />

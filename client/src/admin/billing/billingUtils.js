@@ -299,19 +299,24 @@ export const parseContactsFile = (text = '', fileName = '') => {
   const lower = (fileName || '').toLowerCase();
   const contacts = [];
 
-  if (lower.endsWith('.vcf') || text.includes('BEGIN:VCARD')) {
+  if (lower.endsWith('.vcf') || /BEGIN:VCARD/i.test(text)) {
     const cards = text.split(/END:VCARD/i);
     for (const card of cards) {
       if (!/BEGIN:VCARD/i.test(card)) continue;
-      const unfolded = card.replace(/\r?\n[ \t]/g, '');
-      const fnMatch = unfolded.match(/^FN(?:;[^:]*)?:(.*)$/im);
-      const nMatch = unfolded.match(/^N(?:;[^:]*)?:(.*)$/im);
+      // Unfold folded lines per RFC 2426 / iOS vCard (CRLF + space/tab)
+      const unfolded = card.replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '');
+      const fnMatch = unfolded.match(/^(?:item\d+\.)?FN(?:;[^:]*)?:(.*)$/im);
+      const nMatch = unfolded.match(/^(?:item\d+\.)?N(?:;[^:]*)?:(.*)$/im);
+      const orgMatch = unfolded.match(/^(?:item\d+\.)?ORG(?:;[^:]*)?:(.*)$/im);
       let name = fnMatch ? fnMatch[1].trim() : '';
       if (!name && nMatch) {
         const parts = nMatch[1].split(';').map((s) => s.trim()).filter(Boolean);
         name = parts.slice(0, 2).reverse().join(' ').trim();
       }
-      const telMatches = [...unfolded.matchAll(/^TEL(?:;[^:]*)?:(.*)$/gim)];
+      if (!name && orgMatch) {
+        name = orgMatch[1].replace(/;/g, ' ').trim();
+      }
+      const telMatches = [...unfolded.matchAll(/^(?:item\d+\.)?TEL(?:;[^:]*)?:(.*)$/gim)];
       for (const tm of telMatches) {
         const phone = normalizeIndianPhone(tm[1]);
         if (phone.length >= 10) {
