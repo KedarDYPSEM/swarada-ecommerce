@@ -37,13 +37,23 @@ export const normalizeIndianPhone = (raw = '') => {
   return digits;
 };
 
-export const buildWhatsAppChatUrl = (phone = '') => {
+export const buildWhatsAppAppUrl = (phone = '') => {
+  const digits = String(phone).replace(/\D/g, '');
+  if (!digits) return 'whatsapp://send';
+  if (digits.length === 10) return `whatsapp://send?phone=91${digits}`;
+  if (digits.length === 11 && digits.startsWith('0')) return `whatsapp://send?phone=91${digits.slice(1)}`;
+  return `whatsapp://send?phone=${digits}`;
+};
+
+export const buildWhatsAppWebUrl = (phone = '') => {
   const digits = String(phone).replace(/\D/g, '');
   if (!digits) return 'https://web.whatsapp.com';
   if (digits.length === 10) return `https://wa.me/91${digits}`;
   if (digits.length === 11 && digits.startsWith('0')) return `https://wa.me/91${digits.slice(1)}`;
   return `https://wa.me/${digits}`;
 };
+
+export const buildWhatsAppChatUrl = buildWhatsAppAppUrl;
 
 const INDIAN_STATES = [
   'Andhra Pradesh',

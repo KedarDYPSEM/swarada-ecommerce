@@ -27,7 +27,8 @@ import { Button } from '../../components/ui/Button';
 import {
   parseIndianAddressBlock,
   parseContactsFile,
-  buildWhatsAppChatUrl,
+  buildWhatsAppAppUrl,
+  buildWhatsAppWebUrl,
   normalizeIndianPhone,
   parseWhatsAppMeta,
 } from './billingUtils';
@@ -201,42 +202,77 @@ export const WhatsAppBilling = () => {
     setShippingPincode(addr.shippingPincode || '');
   };
 
-  // Native Android Chrome Contact Picker API
+  // Native Android Chrome Contact Picker API (supports 1 or bulk selection)
+  const hasNativeContactPicker =
+    typeof navigator !== 'undefined' &&
+    'contacts' in navigator &&
+    typeof navigator.contacts?.select === 'function';
+
   const handlePickNativePhoneContact = async () => {
-    if (!('contacts' in navigator && 'select' in navigator.contacts)) {
+    if (!hasNativeContactPicker) {
       setContactNotice({
         type: 'warn',
-        text: 'Direct phone contact picker works on Android Chrome. On desktop/laptop, click "Import Contacts (.vcf/.csv)" once to search all your phone contacts by name!',
+        text: 'This browser / Home-Screen shortcut does not expose Phone Contacts directly (supported only inside Google Chrome on Android with Contacts permission enabled). Best fix: Export a .vcf file from your Phone Contacts / Google Contacts once and click "Import Contacts (.vcf / .csv)" — then all phone contacts stay saved here permanently!',
       });
       return;
     }
 
     try {
-      const selected = await navigator.contacts.select(['name', 'tel'], { multiple: false });
-      if (!selected || selected.length === 0) return;
-      const picked = selected[0];
-      const name = picked.name?.[0] || '';
-      const rawTel = picked.tel?.[0] || '';
-      const phone = normalizeIndianPhone(rawTel);
+      const supportedProps =
+        typeof navigator.contacts.getProperties === 'function'
+          ? await navigator.contacts.getProperties()
+          : ['name', 'tel'];
+      const propsToAsk = ['name', 'tel'].filter((p) => supportedProps.includes(p));
+      if (!propsToAsk.includes('tel')) propsToAsk.push('tel');
 
-      if (phone) {
-        setShippingName(name);
-        setShippingPhone(phone);
-        setContactQuery(`${name} (${phone})`);
-        setSelectedContact({ name, phone });
+      const selected = await navigator.contacts.select(propsToAsk, { multiple: true });
+      if (!selected || selected.length === 0) return;
+
+      const normalizedList = [];
+      for (const item of selected) {
+        const name = item.name?.[0] || '';
+        const tels = Array.isArray(item.tel) ? item.tel : [];
+        for (const t of tels) {
+          const phone = normalizeIndianPhone(t);
+          if (phone.length >= 10) {
+            normalizedList.push({ name: name || phone, phone });
+          }
+        }
+      }
+
+      if (normalizedList.length === 0) {
+        setContactNotice({
+          type: 'warn',
+          text: 'The selected contact did not contain a valid 10-digit mobile number.',
+        });
+        return;
+      }
+
+      const first = normalizedList[0];
+      setShippingName(first.name);
+      setShippingPhone(first.phone);
+      setContactQuery(`${first.name} (${first.phone})`);
+      setSelectedContact(first);
+
+      if (normalizedList.length > 1) {
+        await adminService.importBillingContacts(normalizedList).catch(() => {});
         setContactNotice({
           type: 'success',
-          text: `Picked "${name}" (${phone}) from phone contacts.`,
+          text: `Imported ${normalizedList.length} phone contacts and selected "${first.name}" (${first.phone}).`,
         });
-        adminService.saveBillingContact({ name, phone }).then(() => {
-          adminService.getBillingContacts().then((r) => setContacts(r?.data || [])).catch(() => {});
-        }).catch(() => {});
+      } else {
+        await adminService.saveBillingContact(first).catch(() => {});
+        setContactNotice({
+          type: 'success',
+          text: `Picked "${first.name}" (${first.phone}) from phone contacts.`,
+        });
       }
+      adminService.getBillingContacts().then((r) => setContacts(r?.data || [])).catch(() => {});
     } catch (err) {
       if (err?.name !== 'AbortError') {
         setContactNotice({
           type: 'warn',
-          text: 'Could not read phone contact. Try importing .vcf/.csv or entering phone directly.',
+          text: `Could not open Phone Contacts (${err?.name || 'Blocked'}: ${err?.message || 'Ensure Chrome has Contacts permission in Android Settings, or use Import Contacts (.vcf / .csv)'}).`,
         });
       }
     }
@@ -516,7 +552,13 @@ export const WhatsAppBilling = () => {
   };
 
   const activePhoneForChat = normalizeIndianPhone(shippingPhone || selectedContact?.phone || '');
-  const whatsAppUrl = buildWhatsAppChatUrl(activePhoneForChat);
+  const whatsAppAppUrl = buildWhatsAppAppUrl(activePhoneForChat);
+  const whatsAppWebUrl = buildWhatsAppWebUrl(activePhoneForChat);
+
+  const openWhatsAppApp = (phoneToOpen = activePhoneForChat) => {
+    const appUri = buildWhatsAppAppUrl(phoneToOpen);
+    window.location.href = appUri;
+  };
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -534,7 +576,7 @@ export const WhatsAppBilling = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             to="/admin/orders?status=CONFIRMED"
             className="inline-flex items-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white hover:bg-neutral-50 rounded text-xs font-semibold text-neutral-700"
@@ -542,14 +584,23 @@ export const WhatsAppBilling = () => {
             <Truck className="w-4 h-4 text-[#641B32]" />
             <span>Orders to Ship</span>
           </Link>
-          <a
-            href="https://web.whatsapp.com"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#25D366] hover:bg-[#1EB956] text-white rounded text-xs font-bold shadow-xs"
+          <button
+            type="button"
+            onClick={() => openWhatsAppApp('')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#25D366] hover:bg-[#1EB956] text-white rounded text-xs font-bold shadow-xs cursor-pointer"
           >
             <MessageCircle className="w-4 h-4" />
-            <span>Open WhatsApp Web</span>
+            <span>Open WhatsApp App</span>
+          </button>
+          <a
+            href={whatsAppWebUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 px-2.5 py-2 border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-600 rounded text-[11px] font-medium"
+            title="Fallback: open WhatsApp Web in browser"
+          >
+            <span>Web</span>
+            <ExternalLink className="w-3 h-3" />
           </a>
         </div>
       </div>
@@ -659,24 +710,22 @@ export const WhatsAppBilling = () => {
                 )}
               </div>
 
-              <a
-                href={whatsAppUrl}
-                target="_blank"
-                rel="noreferrer"
-                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded text-xs font-bold shadow-xs transition-colors shrink-0 ${
+              <button
+                type="button"
+                onClick={() => openWhatsAppApp(activePhoneForChat)}
+                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded text-xs font-bold shadow-xs transition-colors shrink-0 cursor-pointer ${
                   activePhoneForChat.length >= 10
                     ? 'bg-[#25D366] hover:bg-[#1EB956] text-white'
-                    : 'bg-neutral-200 text-neutral-600 hover:bg-neutral-300'
+                    : 'bg-neutral-200 text-neutral-700 hover:bg-neutral-300'
                 }`}
               >
                 <MessageCircle className="w-4 h-4" />
                 <span>
                   {activePhoneForChat.length >= 10
-                    ? `Open Chat (${activePhoneForChat})`
-                    : 'Open WhatsApp'}
+                    ? `Open WhatsApp App (${activePhoneForChat})`
+                    : 'Open WhatsApp App'}
                 </span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
+              </button>
             </div>
 
             {contactNotice && (
