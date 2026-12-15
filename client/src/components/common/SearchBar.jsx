@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, X, ArrowRight, Loader2, Tag, Palette, Sparkles, Folder } from 'lucide-react';
-import { formatPrice } from '../../lib/utils';
+import { formatPrice, getProductCoverImage } from '../../lib/utils';
 import productService from '../../services/productService';
 
 export const SearchBar = ({ isOpen, onClose }) => {
@@ -256,9 +256,7 @@ export const SearchBar = ({ isOpen, onClose }) => {
                     <div className="grid grid-cols-1 gap-1.5">
                       {results.variants.map((v) => {
                         const variantImg =
-                          v.imageUrl ||
-                          v.product?.images?.[0]?.url ||
-                          'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=200&q=80';
+                          v.imageUrl || getProductCoverImage(v.product);
                         return (
                           <div
                             key={`variant-${v.id}`}
@@ -316,9 +314,7 @@ export const SearchBar = ({ isOpen, onClose }) => {
                     </div>
                     <div className="grid grid-cols-1 gap-1.5">
                       {results.products.map((item) => {
-                        const thumbnail =
-                          item.images?.[0]?.url ||
-                          'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=200&q=80';
+                        const thumbnail = getProductCoverImage(item);
                         const categoryName = item.categories?.[0]?.category?.name;
                         return (
                           <div

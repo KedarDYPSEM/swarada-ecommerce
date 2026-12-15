@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { X, ShoppingBag, Eye, Check, MessageCircle } from 'lucide-react';
-import { formatPrice, calculateDiscount } from '../../lib/utils';
+import { formatPrice, calculateDiscount, getProductGalleryImages } from '../../lib/utils';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 
@@ -11,9 +11,7 @@ export const ProductQuickView = ({ product, isOpen, onClose }) => {
 
   if (!isOpen || !product) return null;
 
-  const images = product.images?.length
-    ? product.images.map((img) => img.url)
-    : ['https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=800&q=80'];
+  const images = getProductGalleryImages(product);
 
   const discount = calculateDiscount(product.mrp, product.sellingPrice);
 

@@ -17,7 +17,7 @@ import {
   AlertTriangle,
   FileText,
 } from 'lucide-react';
-import { formatPrice } from '../../lib/utils';
+import { formatPrice, getProductCoverImage, DEFAULT_PRODUCT_IMAGE } from '../../lib/utils';
 import { Button } from '../../components/ui/Button';
 import adminService from '../../services/adminService';
 
@@ -220,7 +220,7 @@ export const OrderDetail = () => {
                 <div key={item.id} className="p-4 flex items-center justify-between gap-4 text-xs">
                   <div className="flex items-center space-x-3">
                     <img
-                      src={item.variant?.imageUrl || item.product?.images?.[0]?.url || item.productImage || 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&q=80&w=150'}
+                      src={item.variant?.imageUrl || (item.product ? getProductCoverImage(item.product, item.productImage || DEFAULT_PRODUCT_IMAGE) : item.productImage || DEFAULT_PRODUCT_IMAGE)}
                       alt={item.productName}
                       className="w-12 h-16 object-cover rounded border border-neutral-200"
                     />

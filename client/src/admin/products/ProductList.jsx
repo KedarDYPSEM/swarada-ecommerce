@@ -15,7 +15,7 @@ import {
   RefreshCw,
   Archive,
 } from 'lucide-react';
-import { formatPrice } from '../../lib/utils';
+import { formatPrice, getProductCoverImage } from '../../lib/utils';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import adminService from '../../services/adminService';
@@ -305,7 +305,7 @@ export const ProductList = () => {
                 </tr>
               ) : (
                 products.map((product) => {
-                  const primaryImg = product.images?.find((img) => img.isPrimary)?.url || product.images?.[0]?.url || 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&q=80&w=200';
+                  const primaryImg = getProductCoverImage(product);
                   return (
                     <tr key={product.id} className="hover:bg-neutral-50/70 transition-colors">
                       <td className="px-4 py-3">

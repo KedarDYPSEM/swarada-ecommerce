@@ -16,7 +16,7 @@ import {
   ArrowRight,
   Sparkles,
 } from 'lucide-react';
-import { formatPrice, calculateDiscount, getYouTubeVideoId, getYouTubeEmbedUrl } from '../lib/utils';
+import { formatPrice, calculateDiscount, getYouTubeVideoId, getYouTubeEmbedUrl, getProductGalleryImages } from '../lib/utils';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import productService from '../services/productService';
@@ -210,9 +210,7 @@ export const ProductPage = () => {
     );
   }
 
-  const images = product.images?.length
-    ? product.images.map((img) => img.url)
-    : ['https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=1000&q=80'];
+  const images = getProductGalleryImages(product);
 
   const discount = calculateDiscount(product.mrp, product.sellingPrice);
   const isProductOutOfStock = (product.stockQuantity || 0) <= 0;

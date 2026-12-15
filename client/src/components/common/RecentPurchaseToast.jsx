@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, X } from 'lucide-react';
+import { DEFAULT_PRODUCT_IMAGE } from '../../lib/utils';
 
 const RANDOM_BUYERS = [
   { name: 'Neha Gupta', city: 'Pune' },
@@ -22,7 +23,7 @@ const FALLBACK_PRODUCTS = [
     title: 'Diamond Party Wear Saree DR420',
     slug: 'diamond-party-wear-saree-dr420',
     price: 1999,
-    imageUrl: 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?q=80&w=300&auto=format&fit=crop',
+    imageUrl: DEFAULT_PRODUCT_IMAGE,
   },
   {
     id: 2,
@@ -103,6 +104,14 @@ export const RecentPurchaseToast = () => {
                   slug: p.slug,
                   price: productPrice,
                   imageUrl: p.thumbnailUrl,
+                });
+              } else if (!p.variants?.some((v) => v.imageUrl)) {
+                list.push({
+                  id: p.id,
+                  title: productName,
+                  slug: p.slug,
+                  price: productPrice,
+                  imageUrl: DEFAULT_PRODUCT_IMAGE,
                 });
               }
             });
@@ -197,7 +206,7 @@ export const RecentPurchaseToast = () => {
               alt={currentEvent.product.title}
               className="w-full h-full object-cover"
               onError={(e) => {
-                e.target.src = FALLBACK_PRODUCTS[0].imageUrl;
+                e.target.src = DEFAULT_PRODUCT_IMAGE;
               }}
             />
           </div>

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Heart, ShoppingBag, Trash2 } from 'lucide-react';
 import orderService from '../services/orderService';
 import { useCart } from '../context/CartContext';
-import { formatPrice } from '../lib/utils';
+import { formatPrice, getProductCoverImage } from '../lib/utils';
 import { Button } from '../components/ui/Button';
 
 export const CustomerWishlist = () => {
@@ -64,10 +64,7 @@ export const CustomerWishlist = () => {
             >
               <div className="aspect-3/4 overflow-hidden rounded-xs bg-neutral-100">
                 <img
-                  src={
-                    item.product.images?.[0]?.url ||
-                    'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=400&q=80'
-                  }
+                  src={getProductCoverImage(item.product)}
                   alt={item.product.name}
                   className="w-full h-full object-cover"
                 />

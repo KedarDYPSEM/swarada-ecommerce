@@ -13,6 +13,7 @@ const getWishlist = async (userId) => {
           product: {
             include: {
               images: { orderBy: { displayOrder: 'asc' } },
+              variants: { where: { isActive: true }, orderBy: { id: 'asc' } },
             },
           },
         },
@@ -27,7 +28,10 @@ const getWishlist = async (userId) => {
         items: {
           include: {
             product: {
-              include: { images: true },
+              include: {
+                images: { orderBy: { displayOrder: 'asc' } },
+                variants: { where: { isActive: true }, orderBy: { id: 'asc' } },
+              },
             },
           },
         },

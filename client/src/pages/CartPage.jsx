@@ -10,7 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
-import { formatPrice } from '../lib/utils';
+import { formatPrice, DEFAULT_PRODUCT_IMAGE } from '../lib/utils';
 import { Button } from '../components/ui/Button';
 
 export const CartPage = () => {
@@ -110,7 +110,7 @@ export const CartPage = () => {
                         item.variant?.imageUrl ||
                         item.product?.primaryImage ||
                         item.product?.variants?.find((v) => v.imageUrl)?.imageUrl ||
-                        'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=300&q=80'
+                        DEFAULT_PRODUCT_IMAGE
                       }
                       alt={item.product?.name}
                       className="w-full h-full object-cover"

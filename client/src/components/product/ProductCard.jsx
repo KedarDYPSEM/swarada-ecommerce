@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Heart, ShoppingBag, Eye, MessageCircle } from 'lucide-react';
-import { formatPrice, calculateDiscount } from '../../lib/utils';
+import { formatPrice, calculateDiscount, getProductCoverImage } from '../../lib/utils';
 import { Badge } from '../ui/Badge';
 import ProductQuickView from './ProductQuickView';
 import { useCart } from '../../context/CartContext';
@@ -47,10 +47,7 @@ export const ProductCard = ({ product }) => {
     return badges;
   })();
 
-  const primaryImage =
-    product.images?.find((img) => img.isPrimary)?.url ||
-    product.images?.[0]?.url ||
-    'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=600&q=80';
+  const primaryImage = getProductCoverImage(product);
 
   const handleAddToCart = async (e) => {
     e.preventDefault();

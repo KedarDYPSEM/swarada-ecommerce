@@ -11,7 +11,7 @@ import {
   Check,
 } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
-import { formatPrice } from '../../lib/utils';
+import { formatPrice, DEFAULT_PRODUCT_IMAGE } from '../../lib/utils';
 import { Button } from '../ui/Button';
 
 export const CartDrawer = () => {
@@ -134,7 +134,7 @@ export const CartDrawer = () => {
                       item.variant?.imageUrl ||
                       item.product?.primaryImage ||
                       item.product?.variants?.find((v) => v.imageUrl)?.imageUrl ||
-                      'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=200&q=80'
+                      DEFAULT_PRODUCT_IMAGE
                     }
                     alt={item.product?.name}
                     className="w-full h-full object-cover"

@@ -51,6 +51,7 @@ const listProducts = async (query = {}) => {
       orderBy: { createdAt: 'desc' },
       include: {
         images: { orderBy: { displayOrder: 'asc' } },
+        variants: { orderBy: { id: 'asc' } },
         categories: { include: { category: true } },
         inventory: true,
       },
@@ -379,18 +380,20 @@ const updateProduct = async (id, data, adminId) => {
       });
     }
 
-    // Update images if provided
-    if (images && images.length > 0) {
+    // Update images if provided (including empty array when clearing cover photos)
+    if (Array.isArray(images)) {
       await tx.productImage.deleteMany({ where: { productId } });
-      await tx.productImage.createMany({
-        data: images.map((img, idx) => ({
-          productId,
-          url: typeof img === 'string' ? img : img.url,
-          altText: typeof img === 'string' ? name || existing.name : img.altText,
-          displayOrder: idx + 1,
-          isPrimary: idx === 0,
-        })),
-      });
+      if (images.length > 0) {
+        await tx.productImage.createMany({
+          data: images.map((img, idx) => ({
+            productId,
+            url: typeof img === 'string' ? img : img.url,
+            altText: typeof img === 'string' ? name || existing.name : img.altText,
+            displayOrder: idx + 1,
+            isPrimary: idx === 0,
+          })),
+        });
+      }
     }
 
     let finalStockQuantity = stockQuantity !== undefined ? parseInt(stockQuantity, 10) : existing.stockQuantity;

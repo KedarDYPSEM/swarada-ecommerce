@@ -94,7 +94,7 @@ const calculateCartTotals = async (items, couponCode = null, userId = null) => {
         fabric: item.product.fabric,
         colour: matchedVariant?.variantValue || item.product.colour,
         stockQuantity: matchedVariant ? matchedVariant.stockQuantity : item.product.stockQuantity,
-        primaryImage: variantImageUrl || item.product.images?.find((img) => img.isPrimary)?.url || item.product.images?.[0]?.url,
+        primaryImage: variantImageUrl || item.product.images?.find((img) => img.isPrimary)?.url || item.product.images?.[0]?.url || '/default-product.png',
         variants: item.product.variants || [],
       },
     };

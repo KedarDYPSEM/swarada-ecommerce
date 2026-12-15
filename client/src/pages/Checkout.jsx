@@ -7,7 +7,7 @@ import { ShieldCheck, Lock, CreditCard, Banknote, ArrowRight, Truck } from 'luci
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
-import { formatPrice } from '../lib/utils';
+import { formatPrice, DEFAULT_PRODUCT_IMAGE } from '../lib/utils';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import orderService from '../services/orderService';
@@ -575,7 +575,7 @@ export const Checkout = () => {
                       item.variant?.imageUrl ||
                       item.product?.primaryImage ||
                       item.product?.variants?.find((v) => v.imageUrl)?.imageUrl ||
-                      'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=200&q=80';
+                      DEFAULT_PRODUCT_IMAGE;
                     const colorVal = item.variant?.variantValue || item.product?.colour;
 
                     return (

@@ -34,6 +34,7 @@ const getHomepageData = async () => {
       orderBy: { createdAt: 'desc' },
       include: {
         images: { orderBy: { displayOrder: 'asc' } },
+        variants: { where: { isActive: true }, orderBy: { id: 'asc' } },
         categories: { include: { category: true } },
       },
     }),
@@ -43,6 +44,7 @@ const getHomepageData = async () => {
       orderBy: { createdAt: 'desc' },
       include: {
         images: { orderBy: { displayOrder: 'asc' } },
+        variants: { where: { isActive: true }, orderBy: { id: 'asc' } },
         categories: { include: { category: true } },
       },
     }),
@@ -67,6 +69,7 @@ const getHomepageData = async () => {
       orderBy: { createdAt: 'desc' },
       include: {
         images: { orderBy: { displayOrder: 'asc' } },
+        variants: { where: { isActive: true }, orderBy: { id: 'asc' } },
         categories: { include: { category: true } },
       },
     });
@@ -80,6 +83,7 @@ const getHomepageData = async () => {
       orderBy: { stockQuantity: 'desc' },
       include: {
         images: { orderBy: { displayOrder: 'asc' } },
+        variants: { where: { isActive: true }, orderBy: { id: 'asc' } },
         categories: { include: { category: true } },
       },
     });

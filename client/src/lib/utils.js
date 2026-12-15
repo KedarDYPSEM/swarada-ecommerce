@@ -70,3 +70,36 @@ export function getYouTubeEmbedUrl(
   }
   return `https://www.youtube.com/embed/${videoId}?${params.toString()}`;
 }
+
+export const DEFAULT_PRODUCT_IMAGE = '/default-product.png';
+
+export function getProductCoverImage(product, fallback = DEFAULT_PRODUCT_IMAGE) {
+  if (!product) return fallback;
+  const coverUrl =
+    product.images?.find((img) => img?.isPrimary && img?.url)?.url ||
+    product.images?.find((img) => img?.url)?.url;
+  if (coverUrl) return coverUrl;
+
+  const variantUrl = product.variants?.find((v) => v?.imageUrl)?.imageUrl;
+  if (variantUrl) return variantUrl;
+
+  return product.primaryImage || product.imageUrl || fallback;
+}
+
+export function getProductGalleryImages(product, fallback = DEFAULT_PRODUCT_IMAGE) {
+  if (!product) return [fallback];
+  const coverUrls = (product.images || []).map((img) => img?.url).filter(Boolean);
+  if (coverUrls.length > 0) return coverUrls;
+
+  const variantUrls = [];
+  for (const v of product.variants || []) {
+    if (v?.imageUrl && !variantUrls.includes(v.imageUrl)) {
+      variantUrls.push(v.imageUrl);
+    }
+  }
+  if (variantUrls.length > 0) return variantUrls;
+
+  if (product.primaryImage) return [product.primaryImage];
+  if (product.imageUrl) return [product.imageUrl];
+  return [fallback];
+}

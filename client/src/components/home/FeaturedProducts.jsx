@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import ProductCard from '../product/ProductCard';
+import { DEFAULT_PRODUCT_IMAGE } from '../../lib/utils';
 
 const FALLBACK_PRODUCTS = [
   {
@@ -17,7 +18,7 @@ const FALLBACK_PRODUCTS = [
     isBestSeller: true,
     tab: 'new',
     images: [
-      { url: 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=800&q=80', isPrimary: true },
+      { url: DEFAULT_PRODUCT_IMAGE, isPrimary: true },
     ],
   },
   {
@@ -65,7 +66,7 @@ const FALLBACK_PRODUCTS = [
     isBestSeller: true,
     tab: 'bestseller',
     images: [
-      { url: 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=800&q=80', isPrimary: true },
+      { url: DEFAULT_PRODUCT_IMAGE, isPrimary: true },
     ],
   },
   {
