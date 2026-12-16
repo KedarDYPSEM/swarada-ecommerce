@@ -80,5 +80,9 @@ router.post('/billing/contacts/import', adminBilling.importContacts);
 router.delete('/billing/contacts/:id', adminBilling.deleteContact);
 router.get('/billing/orders', adminBilling.listWhatsAppOrders);
 router.post('/billing/orders', adminBilling.createWhatsAppOrder);
+router.get('/billing/upi-events', adminBilling.listUpiEvents);
+router.post('/billing/upi-events/regenerate-token', adminBilling.regenerateUpiToken);
+router.post('/billing/upi-events/:eventId/link', adminBilling.linkUpiEvent);
+router.patch('/billing/upi-events/:eventId/status', adminBilling.setUpiEventStatus);
 
 module.exports = router;

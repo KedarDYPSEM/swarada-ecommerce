@@ -23,6 +23,7 @@ import {
   Camera,
   Share2,
   Calendar,
+  Link2,
 } from 'lucide-react';
 import adminService from '../../services/adminService';
 import { formatPrice, getProductCoverImage, DEFAULT_PRODUCT_IMAGE } from '../../lib/utils';
@@ -40,6 +41,7 @@ import {
 import SwaradaShippingLabel, { printPrintableElement, resolveOrderItemImage } from '../components/SwaradaShippingLabel';
 import SwaradaBillReceipt from '../components/SwaradaBillReceipt';
 import BatchLabelPrintModal from '../components/BatchLabelPrintModal';
+import LiveUpiPaymentsModal from '../components/LiveUpiPaymentsModal';
 
 const PAYMENT_CHANNELS = [
   'UPI / GPay / PhonePe',
@@ -121,6 +123,20 @@ export const WhatsAppBilling = () => {
   const [previewTab, setPreviewTab] = useState('label'); // 'label' | 'bill'
   const [sharingImage, setSharingImage] = useState(false);
 
+  // Android Live UPI Listener Linking State
+  const [upiModalOpen, setUpiModalOpen] = useState(false);
+  const [upiTargetOrder, setUpiTargetOrder] = useState(null);
+  const [linkedUpiEvent, setLinkedUpiEvent] = useState(null);
+  const [unlinkedUpiCount, setUnlinkedUpiCount] = useState(0);
+
+  const refreshUpiCount = async () => {
+    try {
+      const res = await adminService.getUpiEvents();
+      const list = res?.data?.events || [];
+      setUnlinkedUpiCount(list.filter((e) => e.status === 'UNLINKED').length);
+    } catch {}
+  };
+
   const fetchRecentOrders = async (filter = dateFilter, dateVal = customDate) => {
     setLoadingOrders(true);
     try {
@@ -155,6 +171,9 @@ export const WhatsAppBilling = () => {
 
   useEffect(() => {
     loadInitialData();
+    refreshUpiCount();
+    const timer = setInterval(refreshUpiCount, 15000);
+    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -515,6 +534,7 @@ export const WhatsAppBilling = () => {
     setPaymentStatus('PAID');
     setUtrNumber('');
     setPaymentScreenshotUrl('');
+    setLinkedUpiEvent(null);
     setNotes('');
     setFormError('');
   };
@@ -572,6 +592,7 @@ export const WhatsAppBilling = () => {
         paymentStatus,
         utrNumber: utrNumber.trim(),
         paymentScreenshotUrl,
+        linkedUpiEventId: linkedUpiEvent?.id || '',
         notes: notes.trim(),
         deductStock,
         saveContact,
@@ -584,6 +605,7 @@ export const WhatsAppBilling = () => {
         setPreviewTab('label');
         handleResetForm();
         adminService.getBillingContacts().then((r) => setContacts(r?.data || [])).catch(() => {});
+        refreshUpiCount();
       }
     } catch (err) {
       setFormError(err.response?.data?.message || 'Failed to create WhatsApp billing order.');
@@ -618,6 +640,22 @@ export const WhatsAppBilling = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setUpiTargetOrder(null);
+              setUpiModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#641B32] bg-white hover:bg-[#641B32]/5 rounded text-xs font-bold text-[#641B32] cursor-pointer"
+          >
+            <Smartphone className="w-4 h-4" />
+            <span>Live UPI Payments</span>
+            {unlinkedUpiCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">
+                {unlinkedUpiCount}
+              </span>
+            )}
+          </button>
           <Link
             to="/admin/orders?status=CONFIRMED"
             className="inline-flex items-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white hover:bg-neutral-50 rounded text-xs font-semibold text-neutral-700"
@@ -1234,12 +1272,46 @@ export const WhatsAppBilling = () => {
             onPaste={handleProofPaste}
             className="bg-white rounded-lg border border-neutral-200 shadow-xs p-5 space-y-4"
           >
-            <div className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-[#641B32]" />
-              <h2 className="text-sm font-bold text-[#292323]">
-                4. Payment Details (Proof Optional)
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-[#641B32]" />
+                <h2 className="text-sm font-bold text-[#292323]">
+                  4. Payment Details (Proof Optional)
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setUpiTargetOrder(null);
+                  setUpiModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-[11px] font-bold cursor-pointer"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>
+                  {unlinkedUpiCount > 0
+                    ? `Link Live Payment (${unlinkedUpiCount})`
+                    : 'Live UPI Alerts'}
+                </span>
+              </button>
             </div>
+
+            {linkedUpiEvent && (
+              <div className="p-2.5 rounded bg-emerald-50 border border-emerald-300 text-xs flex items-center justify-between gap-2 text-emerald-900">
+                <div>
+                  <span className="font-bold">Linked {linkedUpiEvent.app}:</span> ₹{linkedUpiEvent.amount} from{' '}
+                  {linkedUpiEvent.senderName || 'Customer'}
+                  {linkedUpiEvent.utr ? ` (UTR: ${linkedUpiEvent.utr})` : ''}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLinkedUpiEvent(null)}
+                  className="text-rose-600 text-[11px] font-semibold underline cursor-pointer"
+                >
+                  Unlink
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="col-span-2">
@@ -1638,6 +1710,20 @@ export const WhatsAppBilling = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {ord.paymentStatus === 'PENDING' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUpiTargetOrder(ord);
+                          setUpiModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer"
+                        title="Link received GPay / PhonePe / Paytm payment to this order"
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>Link Pay</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1793,6 +1879,30 @@ export const WhatsAppBilling = () => {
       {batchOrders.length > 0 && (
         <BatchLabelPrintModal orders={batchOrders} onClose={() => setBatchOrders([])} />
       )}
+
+      {/* Android Live UPI Notification Payments Linker Modal */}
+      <LiveUpiPaymentsModal
+        isOpen={upiModalOpen}
+        onClose={() => {
+          setUpiModalOpen(false);
+          setUpiTargetOrder(null);
+          refreshUpiCount();
+        }}
+        targetOrder={upiTargetOrder}
+        onUseOnDraftBill={(ev) => {
+          setLinkedUpiEvent(ev);
+          setPaymentChannel(ev.app || PAYMENT_CHANNELS[0]);
+          setPaymentStatus('PAID');
+          if (ev.utr) setUtrNumber(ev.utr);
+          if (!shippingName && ev.senderName) setShippingName(ev.senderName);
+        }}
+        onLinkedSuccess={(data) => {
+          if (data?.order) {
+            setRecentOrders((prev) => prev.map((o) => (o.id === data.order.id ? data.order : o)));
+          }
+          refreshUpiCount();
+        }}
+      />
     </div>
   );
 };

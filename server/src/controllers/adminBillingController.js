@@ -1,4 +1,5 @@
 const adminBillingService = require('../services/adminBillingService');
+const adminUpiService = require('../services/adminUpiService');
 const { catchAsync } = require('../middleware/errorHandler');
 
 const listContacts = catchAsync(async (req, res) => {
@@ -35,6 +36,30 @@ const createWhatsAppOrder = catchAsync(async (req, res) => {
   });
 });
 
+const listUpiEvents = catchAsync(async (req, res) => {
+  const result = await adminUpiService.listUpiEvents();
+  res.json({ success: true, data: result });
+});
+
+const regenerateUpiToken = catchAsync(async (req, res) => {
+  const deviceToken = await adminUpiService.regenerateDeviceToken();
+  res.json({ success: true, data: { deviceToken } });
+});
+
+const linkUpiEvent = catchAsync(async (req, res) => {
+  const result = await adminUpiService.linkUpiEventToOrder(req.params.eventId, req.body.orderId);
+  res.json({
+    success: true,
+    message: `Payment linked to Order #${result.order.orderNumber} and marked PAID`,
+    data: result,
+  });
+});
+
+const setUpiEventStatus = catchAsync(async (req, res) => {
+  const event = await adminUpiService.setUpiEventStatus(req.params.eventId, req.body.status);
+  res.json({ success: true, data: event });
+});
+
 module.exports = {
   listContacts,
   saveContact,
@@ -42,4 +67,8 @@ module.exports = {
   deleteContact,
   listWhatsAppOrders,
   createWhatsAppOrder,
+  listUpiEvents,
+  regenerateUpiToken,
+  linkUpiEvent,
+  setUpiEventStatus,
 };

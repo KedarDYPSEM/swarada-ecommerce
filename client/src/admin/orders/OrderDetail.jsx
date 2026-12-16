@@ -19,6 +19,7 @@ import {
   Share2,
   Trash2,
   Image as ImageIcon,
+  Link2,
 } from 'lucide-react';
 import { formatPrice } from '../../lib/utils';
 import { Button } from '../../components/ui/Button';
@@ -33,6 +34,7 @@ import SwaradaShippingLabel, {
   resolveOrderItemImage,
 } from '../components/SwaradaShippingLabel';
 import SwaradaBillReceipt from '../components/SwaradaBillReceipt';
+import LiveUpiPaymentsModal from '../components/LiveUpiPaymentsModal';
 
 const ORDER_STATUSES = [
   'PENDING_PAYMENT',
@@ -66,9 +68,10 @@ export const OrderDetail = () => {
     estimatedDelivery: '',
   });
 
-  // Packing Slip / Bill Printable View
+  // Packing Slip / Bill Printable View & UPI Linker
   const [printSlip, setPrintSlip] = useState(false);
   const [printMode, setPrintMode] = useState('label'); // 'label' | 'bill'
+  const [upiLinkerOpen, setUpiLinkerOpen] = useState(false);
 
   const fetchOrder = async () => {
     setLoading(true);
@@ -407,6 +410,16 @@ export const OrderDetail = () => {
                             </span>
                           </a>
                         )}
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setUpiLinkerOpen(true)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#641B32] text-[#641B32] hover:bg-[#641B32]/5 text-[11px] font-semibold cursor-pointer"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            <span>Link Received GPay / PhonePe Payment</span>
+                          </button>
+                        </div>
                       </div>
                     );
                   })()}
@@ -607,6 +620,13 @@ export const OrderDetail = () => {
           </div>
         </div>
       )}
+
+      <LiveUpiPaymentsModal
+        isOpen={upiLinkerOpen}
+        onClose={() => setUpiLinkerOpen(false)}
+        targetOrder={order}
+        onLinkedSuccess={() => fetchOrder()}
+      />
     </div>
   );
 };

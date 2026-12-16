@@ -1,5 +1,6 @@
 const prisma = require('../config/database');
 const { AppError } = require('../middleware/errorHandler');
+const adminUpiService = require('./adminUpiService');
 
 const CONTACTS_SETTING_KEY = 'whatsapp_billing_contacts';
 const CUSTOM_PRODUCT_SKU = 'WA-CUSTOM';
@@ -259,6 +260,7 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
     notes = '',
     deductStock = true,
     saveContact = true,
+    linkedUpiEventId = '',
   } = payload;
 
   if (!shippingName || !String(shippingName).trim()) {
@@ -359,6 +361,7 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
       paymentChannel,
       utrNumber: utrNumber ? String(utrNumber).trim() : '',
       paymentScreenshotUrl: paymentScreenshotUrl ? String(paymentScreenshotUrl).trim() : '',
+      linkedUpiEventId: linkedUpiEventId ? String(linkedUpiEventId).trim() : '',
       itemImages: resolvedItems.map((it) => ({
         imageUrl: it.imageUrl || '',
         variantLabel: it.variantLabel || '',
@@ -499,6 +502,10 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
         shippingPincode: String(shippingPincode).trim(),
       },
     });
+  }
+
+  if (linkedUpiEventId) {
+    await adminUpiService.markUpiEventLinked(linkedUpiEventId, createdOrder);
   }
 
   return createdOrder;

@@ -248,6 +248,22 @@ const adminService = {
     const res = await api.post('/admin/billing/orders', orderData);
     return res.data;
   },
+  getUpiEvents: async () => {
+    const res = await api.get('/admin/billing/upi-events');
+    return res.data;
+  },
+  regenerateUpiToken: async () => {
+    const res = await api.post('/admin/billing/upi-events/regenerate-token');
+    return res.data;
+  },
+  linkUpiEventToOrder: async (eventId, orderId) => {
+    const res = await api.post(`/admin/billing/upi-events/${eventId}/link`, { orderId });
+    return res.data;
+  },
+  setUpiEventStatus: async (eventId, status) => {
+    const res = await api.patch(`/admin/billing/upi-events/${eventId}/status`, { status });
+    return res.data;
+  },
 };
 
 export const adminOrderService = adminService;
