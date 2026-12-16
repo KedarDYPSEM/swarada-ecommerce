@@ -899,8 +899,7 @@ export const shareBillImageOrDownload = async (order) => {
   const fileName = `Swarada-Bill-${order.orderNumber}.png`;
   if (typeof window !== 'undefined' && window.SwaradaAndroid?.shareBillImage) {
     const digits = normalizeIndianPhone(order.shippingPhone || '');
-    const caption = `Order Bill #${order.orderNumber} from Swarada Saree Center`;
-    window.SwaradaAndroid.shareBillImage(canvas.toDataURL('image/png'), fileName, digits, caption);
+    window.SwaradaAndroid.shareBillImage(canvas.toDataURL('image/png'), fileName, digits, '');
     return { mode: 'shared' };
   }
 
@@ -919,7 +918,6 @@ export const shareBillImageOrDownload = async (order) => {
       await navigator.share({
         files: [file],
         title: `Swarada Bill #${order.orderNumber}`,
-        text: `Order Bill #${order.orderNumber} from Swarada Saree Center`,
       });
       return { mode: 'shared' };
     } catch (err) {
@@ -927,7 +925,13 @@ export const shareBillImageOrDownload = async (order) => {
     }
   }
 
-  // Fallback: Download PNG cleanly
+  // Desktop fallback: copy bill image to clipboard (and download locally — never uploaded to server DB)
+  try {
+    if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    }
+  } catch {}
+
   const dlUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = dlUrl;

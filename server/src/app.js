@@ -224,6 +224,25 @@ function startServer() {
   const listenPort = process.env.PORT || 5000;
   serverInstance = app.listen(listenPort, '0.0.0.0', () => {
     console.log(`🚀 Swarada Saree Center Node.js Web App listening on 0.0.0.0:${listenPort}`);
+
+    // Automatic 50-day WhatsApp billing photo retention cleanup (preserves addresses)
+    const runPhotoCleanup = async () => {
+      try {
+        const { cleanupExpiredWhatsAppBillPhotos } = require('./services/adminBillingService');
+        const res = await cleanupExpiredWhatsAppBillPhotos(50);
+        if (res.cleanedOrders > 0 || res.deletedFiles > 0) {
+          console.log(
+            `🧹 [Storage Cleanup] Removed ${res.deletedFiles} WhatsApp bill photo(s) from ${res.cleanedOrders} order(s) older than 50 days after label print.`
+          );
+        }
+      } catch (err) {
+        console.warn('⚠️ [Storage Cleanup] Failed:', err.message);
+      }
+    };
+    const startupTimer = setTimeout(runPhotoCleanup, 15000);
+    if (startupTimer.unref) startupTimer.unref();
+    const intervalTimer = setInterval(runPhotoCleanup, 12 * 60 * 60 * 1000);
+    if (intervalTimer.unref) intervalTimer.unref();
   });
   serverInstance.on('error', (err) => {
     console.error('💥 Server Listen Error:', err);

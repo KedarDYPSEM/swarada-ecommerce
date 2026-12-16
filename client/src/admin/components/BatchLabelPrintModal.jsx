@@ -2,8 +2,15 @@ import React from 'react';
 import { Printer, Truck, X } from 'lucide-react';
 import SwaradaShippingLabel, { printPrintableElement } from './SwaradaShippingLabel';
 
-export const BatchLabelPrintModal = ({ orders = [], onClose }) => {
+export const BatchLabelPrintModal = ({ orders = [], onClose, onPrinted }) => {
   if (!orders || orders.length === 0) return null;
+
+  const handleBatchPrint = () => {
+    if (typeof onPrinted === 'function') {
+      onPrinted(orders.map((o) => o.id).filter(Boolean));
+    }
+    printPrintableElement('batch-shipping-labels-printable');
+  };
 
   return (
     <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 overflow-y-auto">
@@ -24,7 +31,7 @@ export const BatchLabelPrintModal = ({ orders = [], onClose }) => {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => printPrintableElement('batch-shipping-labels-printable')}
+              onClick={handleBatchPrint}
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#641B32] hover:bg-[#7B1E35] text-white rounded text-xs font-bold cursor-pointer"
             >
               <Printer className="w-4 h-4" />

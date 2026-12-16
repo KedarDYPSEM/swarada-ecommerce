@@ -37,7 +37,7 @@ import {
   buildWhatsAppWebUrl,
   normalizeIndianPhone,
   parseWhatsAppMeta,
-  shareBillOnWhatsApp,
+  serializeWhatsAppMeta,
   shareBillImageOrDownload,
   wrapAddressIntoLines,
   splitAddressForStorage,
@@ -136,6 +136,35 @@ export const WhatsAppBilling = () => {
   const [previewOrder, setPreviewOrder] = useState(null);
   const [previewTab, setPreviewTab] = useState('label'); // 'label' | 'bill'
   const [sharingImage, setSharingImage] = useState(false);
+
+  const recordLabelPrint = async (orderIds = []) => {
+    const cleanIds = (Array.isArray(orderIds) ? orderIds : [orderIds]).filter(Boolean);
+    if (cleanIds.length === 0) return;
+    try {
+      const res = await adminService.markBillingLabelsPrinted(cleanIds);
+      const stamped = res?.data || [];
+      if (stamped.length === 0) return;
+      const byId = new Map(stamped.map((x) => [x.id, x.labelPrintedAt]));
+      const patchOrder = (o) => {
+        if (!byId.has(o.id)) return o;
+        const { meta, cleanNotes } = parseWhatsAppMeta(o.adminNotes);
+        const nextMeta = { ...(meta || { source: 'WHATSAPP_BILLING' }), labelPrintedAt: byId.get(o.id) };
+        return { ...o, adminNotes: serializeWhatsAppMeta(nextMeta, cleanNotes) };
+      };
+      setRecentOrders((prev) => prev.map(patchOrder));
+      setPreviewOrder((prev) => (prev ? patchOrder(prev) : prev));
+    } catch {}
+  };
+
+  const handleShareBillImage = async (ord) => {
+    if (!ord) return;
+    setSharingImage(true);
+    try {
+      await shareBillImageOrDownload(ord);
+    } finally {
+      setSharingImage(false);
+    }
+  };
 
   // Android Live UPI Listener Linking State
   const [upiModalOpen, setUpiModalOpen] = useState(false);
@@ -2074,6 +2103,22 @@ export const WhatsAppBilling = () => {
                         <span className="text-[10px] text-neutral-400">
                           {new Date(ord.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
                         </span>
+                        {meta?.photosCleanedAt ? (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-neutral-100 text-neutral-600">
+                            Photos Cleared (50d+)
+                          </span>
+                        ) : meta?.labelPrintedAt ? (
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            title="Uploaded bill photos auto-delete 50 days after label print (address remains saved)"
+                          >
+                            Printed{' '}
+                            {new Date(meta.labelPrintedAt).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                            })}
+                          </span>
+                        ) : null}
                       </div>
                       <div className="font-bold text-neutral-900">
                         {ord.shippingName} • <span className="font-mono">{ord.shippingPhone}</span>
@@ -2124,9 +2169,10 @@ export const WhatsAppBilling = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => shareBillOnWhatsApp(ord)}
+                      disabled={sharingImage}
+                      onClick={() => handleShareBillImage(ord)}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#25D366] hover:bg-[#1EB956] text-white text-[11px] font-bold cursor-pointer"
-                      title="Share Bill to customer's WhatsApp"
+                      title="Share Bill Image on WhatsApp (not saved to website database)"
                     >
                       <Share2 className="w-3.5 h-3.5" />
                       <span>Share Bill</span>
@@ -2215,35 +2261,24 @@ export const WhatsAppBilling = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => shareBillOnWhatsApp(previewOrder)}
+                  disabled={sharingImage}
+                  onClick={() => handleShareBillImage(previewOrder)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#25D366] hover:bg-[#1EB956] text-white rounded text-xs font-bold cursor-pointer"
+                  title="Share Bill Image on WhatsApp (generated in memory only)"
                 >
                   <Share2 className="w-4 h-4" />
-                  <span>Share Bill (WhatsApp)</span>
+                  <span>{sharingImage ? 'Preparing Image...' : 'Share Bill Image (WhatsApp)'}</span>
                 </button>
                 <button
                   type="button"
-                  disabled={sharingImage}
-                  onClick={async () => {
-                    setSharingImage(true);
-                    try {
-                      await shareBillImageOrDownload(previewOrder);
-                    } finally {
-                      setSharingImage(false);
+                  onClick={() => {
+                    if (previewTab === 'label' && previewOrder?.id) {
+                      recordLabelPrint([previewOrder.id]);
                     }
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 rounded text-xs font-semibold cursor-pointer"
-                >
-                  <ImageIcon className="w-4 h-4 text-[#641B32]" />
-                  <span>{sharingImage ? 'Preparing...' : 'Share Bill Photo'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
                     printPrintableElement(
                       previewTab === 'label' ? 'wa-shipping-label-printable' : 'wa-bill-receipt-printable'
-                    )
-                  }
+                    );
+                  }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-neutral-900 hover:bg-black text-white rounded text-xs font-bold cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
@@ -2270,7 +2305,11 @@ export const WhatsAppBilling = () => {
 
       {/* Batch Shipping Label Modal */}
       {batchOrders.length > 0 && (
-        <BatchLabelPrintModal orders={batchOrders} onClose={() => setBatchOrders([])} />
+        <BatchLabelPrintModal
+          orders={batchOrders}
+          onClose={() => setBatchOrders([])}
+          onPrinted={(ids) => recordLabelPrint(ids)}
+        />
       )}
 
       {/* Android Live UPI Notification Payments Linker Modal */}

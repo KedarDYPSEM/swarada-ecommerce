@@ -195,6 +195,53 @@ function findUploadedFile(filename) {
   return null;
 }
 
+/**
+ * Safely deletes an uploaded file (/uploads/<filename>) across storage directories.
+ * Never deletes outside upload directories. Returns { deletedFiles, freedBytes }.
+ */
+function deleteUploadFile(fileUrlOrName) {
+  if (!fileUrlOrName || typeof fileUrlOrName !== 'string') {
+    return { deletedFiles: 0, freedBytes: 0 };
+  }
+  const cleanUrl = fileUrlOrName.split('?')[0].trim();
+  const base = path.basename(cleanUrl);
+  if (!base || base === '.' || base === '..') {
+    return { deletedFiles: 0, freedBytes: 0 };
+  }
+  // Extra guard: only allow deleting files that were inside /uploads/ or named swarada_*
+  if (!cleanUrl.includes('/uploads/') && !base.startsWith('swarada_')) {
+    return { deletedFiles: 0, freedBytes: 0 };
+  }
+
+  const dirs = [
+    PERSISTENT_UPLOAD_DIR,
+    PUBLIC_HTML_UPLOAD_DIR,
+    LOCAL_VERSION_UPLOADS,
+    path.join(__dirname, '../../../uploads'),
+  ].filter(Boolean);
+
+  let deletedFiles = 0;
+  let freedBytes = 0;
+  const seen = new Set();
+
+  for (const dir of dirs) {
+    const target = path.resolve(dir, base);
+    if (seen.has(target)) continue;
+    seen.add(target);
+    try {
+      if (fs.existsSync(target) && fs.statSync(target).isFile()) {
+        freedBytes += fs.statSync(target).size || 0;
+        fs.unlinkSync(target);
+        deletedFiles++;
+      }
+    } catch (e) {
+      // Best-effort cleanup
+    }
+  }
+
+  return { deletedFiles, freedBytes };
+}
+
 module.exports = {
   domainRoot,
   PERSISTENT_UPLOAD_DIR,
@@ -203,4 +250,5 @@ module.exports = {
   restorePreviousUploads,
   saveUploadFile,
   findUploadedFile,
+  deleteUploadFile,
 };

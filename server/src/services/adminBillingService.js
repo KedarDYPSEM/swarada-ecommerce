@@ -1,5 +1,7 @@
+const path = require('path');
 const prisma = require('../config/database');
 const { AppError } = require('../middleware/errorHandler');
+const { deleteUploadFile } = require('../utils/storage');
 const adminUpiService = require('./adminUpiService');
 
 const CONTACTS_SETTING_KEY = 'whatsapp_billing_contacts';
@@ -500,12 +502,25 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
       });
     }
 
+    const prevMeta = (() => {
+      const notesStr = existing.adminNotes || '';
+      const s = notesStr.indexOf(WA_META_START);
+      const e = notesStr.indexOf(WA_META_END);
+      if (s === -1 || e === -1 || e <= s) return null;
+      try {
+        return JSON.parse(notesStr.slice(s + WA_META_START.length, e).trim());
+      } catch {
+        return null;
+      }
+    })();
+
     const meta = {
       source: 'WHATSAPP_BILLING',
       paymentChannel,
       utrNumber: utrNumber ? String(utrNumber).trim() : '',
       paymentScreenshotUrl: paymentScreenshotUrl ? String(paymentScreenshotUrl).trim() : '',
       linkedUpiEventId: linkedUpiEventId ? String(linkedUpiEventId).trim() : '',
+      ...(prevMeta?.labelPrintedAt ? { labelPrintedAt: prevMeta.labelPrintedAt } : {}),
       itemImages: resolvedItems.map((it) => ({
         imageUrl: it.imageUrl || '',
         variantLabel: it.variantLabel || '',
@@ -852,12 +867,25 @@ const updateWhatsAppOrder = async (orderIdRaw, payload = {}, adminUserId = null)
       });
     }
 
+    const prevMeta = (() => {
+      const notesStr = existing.adminNotes || '';
+      const s = notesStr.indexOf(WA_META_START);
+      const e = notesStr.indexOf(WA_META_END);
+      if (s === -1 || e === -1 || e <= s) return null;
+      try {
+        return JSON.parse(notesStr.slice(s + WA_META_START.length, e).trim());
+      } catch {
+        return null;
+      }
+    })();
+
     const meta = {
       source: 'WHATSAPP_BILLING',
       paymentChannel,
       utrNumber: utrNumber ? String(utrNumber).trim() : '',
       paymentScreenshotUrl: paymentScreenshotUrl ? String(paymentScreenshotUrl).trim() : '',
       linkedUpiEventId: linkedUpiEventId ? String(linkedUpiEventId).trim() : '',
+      ...(prevMeta?.labelPrintedAt ? { labelPrintedAt: prevMeta.labelPrintedAt } : {}),
       itemImages: resolvedItems.map((it) => ({
         imageUrl: it.imageUrl || '',
         variantLabel: it.variantLabel || '',
@@ -1011,6 +1039,218 @@ const updateWhatsAppOrder = async (orderIdRaw, payload = {}, adminUserId = null)
   return updatedOrder;
 };
 
+const parseWaMetaFromNotes = (adminNotes = '') => {
+  if (!adminNotes || typeof adminNotes !== 'string') {
+    return { meta: null, cleanNotes: '' };
+  }
+  const s = adminNotes.indexOf(WA_META_START);
+  const e = adminNotes.indexOf(WA_META_END);
+  if (s === -1 || e === -1 || e <= s) {
+    return { meta: null, cleanNotes: adminNotes.trim() };
+  }
+  const jsonStr = adminNotes.slice(s + WA_META_START.length, e).trim();
+  const cleanNotes = (adminNotes.slice(0, s) + adminNotes.slice(e + WA_META_END.length)).trim();
+  try {
+    return { meta: JSON.parse(jsonStr), cleanNotes };
+  } catch {
+    return { meta: null, cleanNotes };
+  }
+};
+
+const serializeWaMetaToNotes = (meta, cleanNotes = '') => {
+  const payload = `${WA_META_START}${JSON.stringify(meta)}${WA_META_END}`;
+  return cleanNotes ? `${cleanNotes.trim()}\n${payload}` : payload;
+};
+
+/**
+ * Record shipping label print timestamp (`labelPrintedAt`) so uploaded WhatsApp bill photos
+ * are automatically cleaned 50 days after printing while keeping customer addresses forever.
+ */
+const markLabelsPrinted = async (orderIds = []) => {
+  const ids = Array.from(
+    new Set(
+      (Array.isArray(orderIds) ? orderIds : [orderIds])
+        .map((x) => parseInt(x, 10))
+        .filter((x) => Number.isFinite(x) && x > 0)
+    )
+  );
+  if (ids.length === 0) return [];
+
+  const orders = await prisma.order.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, orderNumber: true, adminNotes: true },
+  });
+
+  const nowIso = new Date().toISOString();
+  const updatedList = [];
+
+  for (const ord of orders) {
+    const { meta, cleanNotes } = parseWaMetaFromNotes(ord.adminNotes || '');
+    const printedAt = meta?.labelPrintedAt || nowIso;
+    if (!meta || !meta.labelPrintedAt) {
+      const nextMeta = {
+        ...(meta || { source: ord.orderNumber?.startsWith('SW-WA-') ? 'WHATSAPP_BILLING' : 'STORE_ORDER' }),
+        labelPrintedAt: printedAt,
+      };
+      await prisma.order.update({
+        where: { id: ord.id },
+        data: { adminNotes: serializeWaMetaToNotes(nextMeta, cleanNotes) },
+      });
+    }
+    updatedList.push({ id: ord.id, labelPrintedAt: printedAt });
+  }
+
+  return updatedList;
+};
+
+const extractUploadBaseName = (url = '') => {
+  if (!url || typeof url !== 'string') return '';
+  const clean = url.split('?')[0].trim();
+  if (!clean.includes('/uploads/') && !path.basename(clean).startsWith('swarada_')) return '';
+  return path.basename(clean);
+};
+
+/**
+ * Delete uploaded WhatsApp billing photos (item photos & payment screenshot)
+ * once 50 days have elapsed after the shipping label was printed.
+ * Customer names, phones, addresses, order totals & saved contacts are preserved.
+ */
+const cleanupExpiredWhatsAppBillPhotos = async (retentionDays = 50) => {
+  const days = Math.max(1, parseInt(retentionDays, 10) || 50);
+  const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
+
+  const waOrders = await prisma.order.findMany({
+    where: {
+      OR: [
+        { orderNumber: { startsWith: 'SW-WA-' } },
+        { adminNotes: { contains: WA_META_START } },
+      ],
+    },
+    include: {
+      payments: { select: { id: true, rawResponse: true } },
+    },
+  });
+
+  const expiredOrders = [];
+  const activeWaUploadNames = new Set();
+
+  for (const ord of waOrders) {
+    const { meta, cleanNotes } = parseWaMetaFromNotes(ord.adminNotes || '');
+    if (!meta) continue;
+
+    const candidateUrls = [];
+    if (Array.isArray(meta.itemImages)) {
+      for (const im of meta.itemImages) {
+        if (im?.imageUrl) candidateUrls.push(im.imageUrl);
+      }
+    }
+    if (meta.paymentScreenshotUrl) candidateUrls.push(meta.paymentScreenshotUrl);
+    for (const pay of ord.payments || []) {
+      const shot = pay?.rawResponse?.paymentScreenshotUrl;
+      if (shot) candidateUrls.push(shot);
+    }
+
+    const printedMs = meta.labelPrintedAt ? new Date(meta.labelPrintedAt).getTime() : NaN;
+    const isExpired = Number.isFinite(printedMs) && printedMs <= cutoffMs;
+    const hasMediaToClean = candidateUrls.length > 0 && !meta.photosCleanedAt;
+
+    if (isExpired && hasMediaToClean) {
+      expiredOrders.push({ ord, meta, cleanNotes, candidateUrls });
+    } else if (!isExpired) {
+      for (const u of candidateUrls) {
+        const b = extractUploadBaseName(u);
+        if (b) activeWaUploadNames.add(b);
+      }
+    }
+  }
+
+  if (expiredOrders.length === 0) {
+    return { cleanedOrders: 0, deletedFiles: 0, freedBytes: 0 };
+  }
+
+  // Gather all upload filenames referenced anywhere in the catalog / storefront settings
+  const [prodImages, variants, categories, banners, settings] = await Promise.all([
+    prisma.productImage.findMany({ select: { url: true } }),
+    prisma.productVariant.findMany({ where: { imageUrl: { not: null } }, select: { imageUrl: true } }),
+    prisma.category.findMany({ where: { imageUrl: { not: null } }, select: { imageUrl: true } }),
+    prisma.banner.findMany({ select: { imageUrl: true, mobileImageUrl: true } }),
+    prisma.setting.findMany({
+      where: { value: { contains: '/uploads/' } },
+      select: { value: true },
+    }),
+  ]);
+
+  const protectedNames = new Set(activeWaUploadNames);
+  const addProtected = (val) => {
+    if (!val || typeof val !== 'string') return;
+    const b = extractUploadBaseName(val);
+    if (b) protectedNames.add(b);
+  };
+  for (const r of prodImages) addProtected(r.url);
+  for (const r of variants) addProtected(r.imageUrl);
+  for (const r of categories) addProtected(r.imageUrl);
+  for (const r of banners) {
+    addProtected(r.imageUrl);
+    addProtected(r.mobileImageUrl);
+  }
+  for (const s of settings) {
+    const matches = String(s.value || '').match(/\/uploads\/[A-Za-z0-9._-]+/g);
+    if (matches) matches.forEach(addProtected);
+  }
+
+  let cleanedOrders = 0;
+  let deletedFiles = 0;
+  let freedBytes = 0;
+  const nowIso = new Date().toISOString();
+
+  for (const { ord, meta, cleanNotes, candidateUrls } of expiredOrders) {
+    // 1) Delete unreferenced upload files from storage
+    const seenUrls = new Set(candidateUrls);
+    for (const u of seenUrls) {
+      const base = extractUploadBaseName(u);
+      if (base && !protectedNames.has(base)) {
+        const res = deleteUploadFile(u);
+        deletedFiles += res.deletedFiles;
+        freedBytes += res.freedBytes;
+      }
+    }
+
+    // 2) Clear photo URLs inside DB metadata & payment rawResponse while preserving customer & address
+    const nextMeta = {
+      ...meta,
+      paymentScreenshotUrl: '',
+      photosCleanedAt: nowIso,
+      itemImages: Array.isArray(meta.itemImages)
+        ? meta.itemImages.map((im) => ({ ...im, imageUrl: '' }))
+        : [],
+    };
+
+    await prisma.order.update({
+      where: { id: ord.id },
+      data: { adminNotes: serializeWaMetaToNotes(nextMeta, cleanNotes) },
+    });
+
+    for (const pay of ord.payments || []) {
+      if (pay?.rawResponse && pay.rawResponse.paymentScreenshotUrl) {
+        await prisma.payment.update({
+          where: { id: pay.id },
+          data: {
+            rawResponse: {
+              ...pay.rawResponse,
+              paymentScreenshotUrl: '',
+              photosCleanedAt: nowIso,
+            },
+          },
+        });
+      }
+    }
+
+    cleanedOrders++;
+  }
+
+  return { cleanedOrders, deletedFiles, freedBytes };
+};
+
 module.exports = {
   listContacts,
   importContacts,
@@ -1020,4 +1260,6 @@ module.exports = {
   createWhatsAppOrder,
   updateWhatsAppOrder,
   listWhatsAppOrders,
+  markLabelsPrinted,
+  cleanupExpiredWhatsAppBillPhotos,
 };

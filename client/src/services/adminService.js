@@ -256,6 +256,14 @@ const adminService = {
     const res = await api.put(`/admin/billing/orders/${id}`, orderData);
     return res.data;
   },
+  markBillingLabelsPrinted: async (orderIds = []) => {
+    const res = await api.post('/admin/billing/orders/mark-printed', { orderIds });
+    return res.data;
+  },
+  cleanupExpiredBillingPhotos: async () => {
+    const res = await api.post('/admin/billing/cleanup-expired-photos', {});
+    return res.data;
+  },
   getUpiEvents: async () => {
     const res = await api.get('/admin/billing/upi-events');
     return res.data;

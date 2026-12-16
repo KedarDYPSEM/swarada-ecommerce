@@ -54,6 +54,22 @@ const lookupPincode = catchAsync(async (req, res) => {
   res.json({ success: true, data: details });
 });
 
+const markLabelsPrinted = catchAsync(async (req, res) => {
+  const orderIds = req.body?.orderIds || [];
+  const data = await adminBillingService.markLabelsPrinted(orderIds);
+  res.json({ success: true, data });
+});
+
+const cleanupExpiredPhotos = catchAsync(async (req, res) => {
+  const retentionDays = req.body?.retentionDays || 50;
+  const result = await adminBillingService.cleanupExpiredWhatsAppBillPhotos(retentionDays);
+  res.json({
+    success: true,
+    message: `Cleaned ${result.cleanedOrders} expired order(s), freed ${result.deletedFiles} photo file(s)`,
+    data: result,
+  });
+});
+
 const listUpiEvents = catchAsync(async (req, res) => {
   const result = await adminUpiService.listUpiEvents();
   res.json({ success: true, data: result });
@@ -87,6 +103,8 @@ module.exports = {
   createWhatsAppOrder,
   updateWhatsAppOrder,
   lookupPincode,
+  markLabelsPrinted,
+  cleanupExpiredPhotos,
   listUpiEvents,
   regenerateUpiToken,
   linkUpiEvent,

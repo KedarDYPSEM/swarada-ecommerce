@@ -167,6 +167,9 @@ export const OrderDetail = () => {
   };
 
   const handlePrintLabel = () => {
+    if (printMode === 'label' && order?.id) {
+      adminService.markBillingLabelsPrinted([order.id]).catch(() => {});
+    }
     printPrintableElement(
       printMode === 'bill' ? 'order-bill-printable' : 'shipping-label-printable'
     );
@@ -582,19 +585,11 @@ export const OrderDetail = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => shareBillOnWhatsApp(order)}
+                  onClick={() => shareBillImageOrDownload(order)}
                   className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-[#25D366] hover:bg-[#1EB956] text-white rounded text-xs font-bold cursor-pointer"
                 >
                   <Share2 className="w-4 h-4" />
-                  <span>Share Bill</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => shareBillImageOrDownload(order)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 rounded text-xs font-semibold cursor-pointer"
-                >
-                  <ImageIcon className="w-4 h-4 text-[#641B32]" />
-                  <span>Bill PNG</span>
+                  <span>Share Bill Image</span>
                 </button>
                 <button
                   onClick={handlePrintLabel}

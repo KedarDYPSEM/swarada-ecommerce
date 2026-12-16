@@ -82,6 +82,8 @@ router.get('/billing/pincode/:pincode', adminBilling.lookupPincode);
 router.get('/billing/orders', adminBilling.listWhatsAppOrders);
 router.post('/billing/orders', adminBilling.createWhatsAppOrder);
 router.put('/billing/orders/:id', adminBilling.updateWhatsAppOrder);
+router.post('/billing/orders/mark-printed', adminBilling.markLabelsPrinted);
+router.post('/billing/cleanup-expired-photos', adminBilling.cleanupExpiredPhotos);
 router.get('/billing/upi-events', adminBilling.listUpiEvents);
 router.post('/billing/upi-events/regenerate-token', adminBilling.regenerateUpiToken);
 router.post('/billing/upi-events/:eventId/link', adminBilling.linkUpiEvent);
