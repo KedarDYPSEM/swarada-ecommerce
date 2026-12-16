@@ -1,6 +1,6 @@
 import React from 'react';
 import { getProductCoverImage, DEFAULT_PRODUCT_IMAGE } from '../../lib/utils';
-import { parseWhatsAppMeta } from '../billing/billingUtils';
+import { parseWhatsAppMeta, combineAddressLines } from '../billing/billingUtils';
 
 export const printPrintableElement = (elementId) => {
   const labelEl = document.getElementById(elementId);
@@ -48,13 +48,79 @@ export const resolveOrderItemImage = (item, idx, waMeta) => {
   return item?.productImage || DEFAULT_PRODUCT_IMAGE;
 };
 
+const getDynamicLabelTypography = (order, addrLines, itemCount) => {
+  const streetChars = addrLines.reduce((sum, l) => sum + l.length, 0);
+  const fullTextLen =
+    String(order.shippingName || '').length +
+    streetChars +
+    String(order.shippingCity || '').length +
+    String(order.shippingState || '').length +
+    String(order.shippingPincode || '').length +
+    String(order.shippingPhone || '').length;
+
+  const lineCount = addrLines.length + 4; // To, Name, Street lines, City/State/Pin, Mobile
+  const itemRows = itemCount === 0 ? 0 : itemCount > 5 ? 2 : 1;
+
+  // Compute heuristic density score combining total chars, wrapped lines, and product photo rows
+  const score = fullTextLen + lineCount * 14 + (itemRows === 2 ? 75 : itemRows === 1 ? 20 : 0);
+
+  if (score <= 155) {
+    return {
+      toSize: '3.15cqw',
+      nameSize: '3.45cqw',
+      bodySize: '2.95cqw',
+      metaSize: '3.05cqw',
+      lineHeight: '1.24',
+      thumbWidth: itemCount > 4 ? '10.8cqw' : '13.4cqw',
+      thumbHeight: itemCount > 4 ? '12.6cqw' : '15.6cqw',
+      captionSize: itemCount > 4 ? '1.5cqw' : '1.75cqw',
+    };
+  }
+  if (score <= 220) {
+    return {
+      toSize: '2.7cqw',
+      nameSize: '2.95cqw',
+      bodySize: '2.5cqw',
+      metaSize: '2.6cqw',
+      lineHeight: '1.22',
+      thumbWidth: itemCount > 4 ? '10.2cqw' : '12.8cqw',
+      thumbHeight: itemCount > 4 ? '11.8cqw' : '14.8cqw',
+      captionSize: itemCount > 4 ? '1.45cqw' : '1.65cqw',
+    };
+  }
+  if (score <= 295) {
+    return {
+      toSize: '2.3cqw',
+      nameSize: '2.5cqw',
+      bodySize: '2.1cqw',
+      metaSize: '2.2cqw',
+      lineHeight: '1.18',
+      thumbWidth: itemCount > 4 ? '9.2cqw' : '11.4cqw',
+      thumbHeight: itemCount > 4 ? '10.8cqw' : '13.2cqw',
+      captionSize: itemCount > 4 ? '1.35cqw' : '1.55cqw',
+    };
+  }
+  return {
+    toSize: '1.95cqw',
+    nameSize: '2.1cqw',
+    bodySize: '1.8cqw',
+    metaSize: '1.88cqw',
+    lineHeight: '1.15',
+    thumbWidth: itemCount > 4 ? '8.4cqw' : '10.2cqw',
+    thumbHeight: itemCount > 4 ? '9.8cqw' : '11.8cqw',
+    captionSize: '1.3cqw',
+  };
+};
+
 export const SwaradaShippingLabel = ({ order, id = 'shipping-label-printable' }) => {
   if (!order) return null;
   const { meta: waMeta } = parseWhatsAppMeta(order.adminNotes);
   const itemCount = order.items?.length || 0;
-  const thumbWidth = itemCount > 4 ? '9.8cqw' : '13cqw';
-  const thumbHeight = itemCount > 4 ? '11.4cqw' : '15.2cqw';
-  const captionSize = itemCount > 4 ? '1.5cqw' : '1.7cqw';
+  const addressLines = combineAddressLines(order, 38);
+  const typo = getDynamicLabelTypography(order, addressLines, itemCount);
+  const thumbWidth = typo.thumbWidth;
+  const thumbHeight = typo.thumbHeight;
+  const captionSize = typo.captionSize;
 
   return (
     <div
@@ -106,31 +172,27 @@ export const SwaradaShippingLabel = ({ order, id = 'shipping-label-printable' })
           bottom: '39.0%',
           left: '2.4%',
           right: '2.4%',
-          padding: '2cqw 2.4cqw',
-          gap: '1.4cqw',
+          padding: '1.8cqw 2.4cqw',
+          gap: '1.1cqw',
         }}
       >
         <div
-          className="min-w-0 break-words text-black font-semibold leading-snug"
-          style={{ fontSize: '2.45cqw' }}
+          className="min-w-0 break-words text-black font-semibold"
+          style={{ fontSize: typo.bodySize, lineHeight: typo.lineHeight }}
         >
-          <div className="font-bold" style={{ fontSize: '2.65cqw' }}>To,</div>
-          <div className="font-extrabold uppercase" style={{ fontSize: '2.75cqw' }}>
+          <div className="font-bold" style={{ fontSize: typo.toSize }}>To,</div>
+          <div className="font-extrabold uppercase" style={{ fontSize: typo.nameSize }}>
             {order.shippingName}
           </div>
-          <div>{order.shippingAddressLine1 || order.shippingAddress1}</div>
-          {(order.shippingAddressLine2 || order.shippingAddress2) && (
-            <div>{order.shippingAddressLine2 || order.shippingAddress2}</div>
-          )}
-          {order.shippingLandmark && (
-            <div className="font-normal" style={{ fontSize: '2.15cqw' }}>
-              Landmark: {order.shippingLandmark}
-            </div>
-          )}
-          <div className="font-extrabold">
+          {addressLines.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+          <div className="font-extrabold" style={{ fontSize: typo.metaSize }}>
             {order.shippingCity}, {order.shippingState} {order.shippingPincode}
           </div>
-          <div className="font-extrabold">Mobile: {order.shippingPhone}</div>
+          <div className="font-extrabold" style={{ fontSize: typo.metaSize }}>
+            Mobile: {order.shippingPhone}
+          </div>
         </div>
 
         {order.items && order.items.length > 0 && (

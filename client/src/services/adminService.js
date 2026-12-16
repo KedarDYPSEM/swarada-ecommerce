@@ -236,6 +236,10 @@ const adminService = {
     const res = await api.delete(`/admin/billing/contacts/${id}`);
     return res.data;
   },
+  lookupBillingPincode: async (pincode) => {
+    const res = await api.get(`/admin/billing/pincode/${pincode}`);
+    return res.data;
+  },
   getWhatsAppOrders: async (paramsOrLimit = 50) => {
     const params =
       typeof paramsOrLimit === 'object' && paramsOrLimit !== null
@@ -246,6 +250,10 @@ const adminService = {
   },
   createWhatsAppOrder: async (orderData) => {
     const res = await api.post('/admin/billing/orders', orderData);
+    return res.data;
+  },
+  updateWhatsAppOrder: async (id, orderData) => {
+    const res = await api.put(`/admin/billing/orders/${id}`, orderData);
     return res.data;
   },
   getUpiEvents: async () => {

@@ -24,6 +24,8 @@ import {
   Share2,
   Calendar,
   Link2,
+  Pencil,
+  MapPin,
 } from 'lucide-react';
 import adminService from '../../services/adminService';
 import { formatPrice, getProductCoverImage, DEFAULT_PRODUCT_IMAGE } from '../../lib/utils';
@@ -37,6 +39,10 @@ import {
   parseWhatsAppMeta,
   shareBillOnWhatsApp,
   shareBillImageOrDownload,
+  wrapAddressIntoLines,
+  splitAddressForStorage,
+  combineAddressLines,
+  inferStateFromPincodePrefix,
 } from './billingUtils';
 import SwaradaShippingLabel, { printPrintableElement, resolveOrderItemImage } from '../components/SwaradaShippingLabel';
 import SwaradaBillReceipt from '../components/SwaradaBillReceipt';
@@ -85,10 +91,12 @@ export const WhatsAppBilling = () => {
   const [shippingPincode, setShippingPincode] = useState('');
   const [shippingCity, setShippingCity] = useState('');
   const [shippingState, setShippingState] = useState('Maharashtra');
-  const [shippingAddressLine1, setShippingAddressLine1] = useState('');
-  const [shippingAddressLine2, setShippingAddressLine2] = useState('');
-  const [shippingLandmark, setShippingLandmark] = useState('');
+  const [shippingAddress, setShippingAddress] = useState('');
+  const [pincodeInfo, setPincodeInfo] = useState(null);
   const [saveContact, setSaveContact] = useState(true);
+  const pincodeReqRef = useRef(0);
+  const formTopRef = useRef(null);
+  const [editingOrder, setEditingOrder] = useState(null);
 
   // Catalog Search & Line Items
   const [catalogProducts, setCatalogProducts] = useState([]);
@@ -285,12 +293,13 @@ export const WhatsAppBilling = () => {
     if (!addr) return;
     setShippingName(addr.shippingName || shippingName);
     setShippingPhone(addr.shippingPhone || shippingPhone);
-    setShippingAddressLine1(addr.shippingAddressLine1 || '');
-    setShippingAddressLine2(addr.shippingAddressLine2 || '');
-    setShippingLandmark(addr.shippingLandmark || '');
+    setShippingAddress(combineAddressLines(addr, 42).join('\n'));
     setShippingCity(addr.shippingCity || '');
     setShippingState(addr.shippingState || 'Maharashtra');
     setShippingPincode(addr.shippingPincode || '');
+    if (addr.shippingPincode) {
+      resolveDistrictAndStateByPincode(addr.shippingPincode, !addr.shippingCity);
+    }
   };
 
   // Native Android App Bridge OR Browser Contact Picker API
@@ -424,6 +433,34 @@ export const WhatsAppBilling = () => {
     }
   };
 
+  const resolveDistrictAndStateByPincode = async (rawPin, overwriteCity = true) => {
+    const cleanPin = String(rawPin || '').replace(/\D/g, '').slice(0, 6);
+    if (!/^[1-9]\d{5}$/.test(cleanPin)) {
+      setPincodeInfo(null);
+      return;
+    }
+
+    const prefixState = inferStateFromPincodePrefix(cleanPin);
+    if (prefixState) setShippingState(prefixState);
+
+    const reqId = ++pincodeReqRef.current;
+    setPincodeInfo({ loading: true, pincode: cleanPin });
+    try {
+      const res = await adminService.lookupBillingPincode(cleanPin);
+      if (pincodeReqRef.current !== reqId) return;
+      const info = res?.data;
+      if (info) {
+        if (info.state) setShippingState(info.state);
+        if (info.district && overwriteCity) setShippingCity(info.district);
+        setPincodeInfo({ ...info, loading: false });
+      } else {
+        setPincodeInfo(null);
+      }
+    } catch {
+      if (pincodeReqRef.current === reqId) setPincodeInfo(null);
+    }
+  };
+
   // Parse pasted raw WhatsApp address
   const handleExtractAddress = (textToParse = rawAddressPaste) => {
     const parsed = parseIndianAddressBlock(textToParse);
@@ -432,18 +469,21 @@ export const WhatsAppBilling = () => {
     if (parsed.shippingPincode) setShippingPincode(parsed.shippingPincode);
     if (parsed.shippingCity) setShippingCity(parsed.shippingCity);
     if (parsed.shippingState) setShippingState(parsed.shippingState);
-    if (parsed.shippingAddressLine1) setShippingAddressLine1(parsed.shippingAddressLine1);
-    if (parsed.shippingAddressLine2 !== undefined) setShippingAddressLine2(parsed.shippingAddressLine2);
-    if (parsed.shippingLandmark !== undefined) setShippingLandmark(parsed.shippingLandmark);
+    if (parsed.shippingAddress) setShippingAddress(parsed.shippingAddress);
+
+    if (parsed.shippingPincode) {
+      resolveDistrictAndStateByPincode(parsed.shippingPincode, !parsed.shippingCity);
+    }
 
     const foundParts = [];
     if (parsed.shippingName) foundParts.push('Name');
     if (parsed.shippingPhone) foundParts.push('Phone');
     if (parsed.shippingPincode) foundParts.push('Pincode');
-    if (parsed.shippingCity) foundParts.push('City');
+    if (parsed.shippingCity) foundParts.push('City/District');
+    if (parsed.shippingAddress) foundParts.push('Address');
     setParseFeedback(
       foundParts.length > 0
-        ? `Extracted: ${foundParts.join(', ')} — verify fields below.`
+        ? `Extracted: ${foundParts.join(', ')} (WhatsApp dates/chat names stripped) — verify fields below.`
         : 'Could not auto-detect fields cleanly; please adjust fields below.'
     );
   };
@@ -570,6 +610,7 @@ export const WhatsAppBilling = () => {
   };
 
   const handleResetForm = () => {
+    setEditingOrder(null);
     setRawAddressPaste('');
     setParseFeedback('');
     setShippingName('');
@@ -577,9 +618,8 @@ export const WhatsAppBilling = () => {
     setShippingPincode('');
     setShippingCity('');
     setShippingState('Maharashtra');
-    setShippingAddressLine1('');
-    setShippingAddressLine2('');
-    setShippingLandmark('');
+    setShippingAddress('');
+    setPincodeInfo(null);
     setSelectedContact(null);
     setContactQuery('');
     setItems([createEmptyItem(1)]);
@@ -594,6 +634,70 @@ export const WhatsAppBilling = () => {
     setFormError('');
   };
 
+  const handleStartEditOrder = (ord) => {
+    if (!ord) return;
+    const { meta, cleanNotes } = parseWhatsAppMeta(ord.adminNotes);
+    const cleanedNoteText = cleanNotes
+      .replace(/^WhatsApp Billing Order(?:\s*\|\s*)?/i, '')
+      .split('|')
+      .map((s) => s.trim())
+      .filter((s) => /^Note:/i.test(s))
+      .map((s) => s.replace(/^Note:\s*/i, '').trim())
+      .join(' | ');
+
+    setEditingOrder(ord);
+    setRawAddressPaste('');
+    setParseFeedback('');
+    setShippingName(ord.shippingName || '');
+    setShippingPhone(normalizeIndianPhone(ord.shippingPhone || ''));
+    setShippingAddress(combineAddressLines(ord, 44).join('\n'));
+    setShippingCity(ord.shippingCity || '');
+    setShippingState(ord.shippingState || 'Maharashtra');
+    setShippingPincode(ord.shippingPincode || '');
+    setPincodeInfo(null);
+
+    const mappedItems = (ord.items || []).map((it, idx) => {
+      const metaImg = meta?.itemImages?.[idx];
+      const variantLabel = metaImg?.variantLabel || it.variant?.variantValue || '';
+      let pName = it.productName || '';
+      if (variantLabel && pName.endsWith(` (${variantLabel})`)) {
+        pName = pName.slice(0, pName.length - ` (${variantLabel})`.length).trim();
+      }
+      const isCustom = !it.productId || it.product?.slug === 'swarada-whatsapp-custom-item';
+      return {
+        key: `edit_${it.id || idx}_${Date.now()}`,
+        productId: isCustom ? null : it.productId,
+        variantId: it.variantId || null,
+        productName: pName,
+        productSku: it.productSku || `WA-${idx + 1}`,
+        variantLabel,
+        imageUrl: resolveOrderItemImage(it, idx, meta),
+        quantity: it.quantity || 1,
+        unitPrice: String(Number(it.unitPrice ?? 0)),
+        uploading: false,
+      };
+    });
+    setItems(mappedItems.length > 0 ? mappedItems : [createEmptyItem(1)]);
+
+    setDiscountAmount(String(Number(ord.discountAmount || 0)));
+    setShippingAmount(String(Number(ord.shippingAmount || 0)));
+    setPaymentChannel(meta?.paymentChannel || (ord.paymentMethod === 'COD' ? PAYMENT_CHANNELS[4] : PAYMENT_CHANNELS[0]));
+    setPaymentStatus(ord.paymentStatus || 'PAID');
+    setUtrNumber(meta?.utrNumber || '');
+    setPaymentScreenshotUrl(meta?.paymentScreenshotUrl || '');
+    setNotes(
+      cleanedNoteText ||
+        (ord.notes && ord.notes !== 'Booked via WhatsApp Admin Billing' ? ord.notes : '')
+    );
+    setLinkedUpiEvent(null);
+    setFormError('');
+    setPreviewOrder(null);
+
+    setTimeout(() => {
+      formTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
+  };
+
   const handleSubmitOrder = async (e) => {
     e.preventDefault();
     setFormError('');
@@ -603,9 +707,11 @@ export const WhatsAppBilling = () => {
     if (!cleanPhone || cleanPhone.length < 10) {
       return setFormError('Please enter a valid 10-digit mobile number.');
     }
-    if (!shippingAddressLine1.trim()) return setFormError('Please enter shipping street address.');
+    const formattedAddress = wrapAddressIntoLines(shippingAddress, 42).join('\n');
+    if (!formattedAddress.trim()) return setFormError('Please enter shipping street address.');
     if (!shippingCity.trim()) return setFormError('Please enter city / district.');
-    if (!/^\d{6}$/.test(shippingPincode.trim())) return setFormError('Please enter a valid 6-digit pincode.');
+    const cleanPin = String(shippingPincode || '').replace(/\D/g, '').slice(0, 6);
+    if (!/^\d{6}$/.test(cleanPin)) return setFormError('Please enter a valid 6-digit pincode.');
 
     const validItems = items.filter((it) => it.productName.trim() || parseFloat(it.unitPrice) > 0 || it.imageUrl);
     if (validItems.length === 0) {
@@ -620,50 +726,69 @@ export const WhatsAppBilling = () => {
       }
     }
 
+    const { shippingAddressLine1, shippingAddressLine2 } = splitAddressForStorage(formattedAddress);
+
+    const payload = {
+      shippingName: shippingName.trim(),
+      shippingPhone: cleanPhone,
+      shippingAddressLine1,
+      shippingAddressLine2,
+      shippingLandmark: '',
+      shippingCity: shippingCity.trim(),
+      shippingState: shippingState.trim() || 'Maharashtra',
+      shippingPincode: cleanPin,
+      items: validItems.map((it) => ({
+        productId: it.productId,
+        variantId: it.variantId,
+        productName: it.productName.trim(),
+        productSku: it.productSku.trim(),
+        variantLabel: it.variantLabel.trim(),
+        imageUrl: it.imageUrl,
+        quantity: Math.max(1, parseInt(it.quantity, 10) || 1),
+        unitPrice: parseFloat(it.unitPrice) || 0,
+      })),
+      discountAmount: discNum,
+      shippingAmount: shipNum,
+      paymentChannel,
+      paymentStatus,
+      utrNumber: utrNumber.trim(),
+      paymentScreenshotUrl,
+      linkedUpiEventId: linkedUpiEvent?.id || '',
+      notes: notes.trim(),
+      deductStock,
+      saveContact,
+    };
+
     setSubmitting(true);
     try {
-      const res = await adminService.createWhatsAppOrder({
-        shippingName: shippingName.trim(),
-        shippingPhone: cleanPhone,
-        shippingAddressLine1: shippingAddressLine1.trim(),
-        shippingAddressLine2: shippingAddressLine2.trim(),
-        shippingLandmark: shippingLandmark.trim(),
-        shippingCity: shippingCity.trim(),
-        shippingState: shippingState.trim() || 'Maharashtra',
-        shippingPincode: shippingPincode.trim(),
-        items: validItems.map((it) => ({
-          productId: it.productId,
-          variantId: it.variantId,
-          productName: it.productName.trim(),
-          productSku: it.productSku.trim(),
-          variantLabel: it.variantLabel.trim(),
-          imageUrl: it.imageUrl,
-          quantity: Math.max(1, parseInt(it.quantity, 10) || 1),
-          unitPrice: parseFloat(it.unitPrice) || 0,
-        })),
-        discountAmount: discNum,
-        shippingAmount: shipNum,
-        paymentChannel,
-        paymentStatus,
-        utrNumber: utrNumber.trim(),
-        paymentScreenshotUrl,
-        linkedUpiEventId: linkedUpiEvent?.id || '',
-        notes: notes.trim(),
-        deductStock,
-        saveContact,
-      });
-
-      const created = res?.data;
-      if (created) {
-        setRecentOrders((prev) => [created, ...prev]);
-        setPreviewOrder(created);
-        setPreviewTab('label');
-        handleResetForm();
-        adminService.getBillingContacts().then((r) => setContacts(r?.data || [])).catch(() => {});
-        refreshUpiCount();
+      if (editingOrder?.id) {
+        const res = await adminService.updateWhatsAppOrder(editingOrder.id, payload);
+        const updated = res?.data;
+        if (updated) {
+          setRecentOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+          setPreviewOrder(updated);
+          setPreviewTab('label');
+          handleResetForm();
+          adminService.getBillingContacts().then((r) => setContacts(r?.data || [])).catch(() => {});
+          refreshUpiCount();
+        }
+      } else {
+        const res = await adminService.createWhatsAppOrder(payload);
+        const created = res?.data;
+        if (created) {
+          setRecentOrders((prev) => [created, ...prev]);
+          setPreviewOrder(created);
+          setPreviewTab('label');
+          handleResetForm();
+          adminService.getBillingContacts().then((r) => setContacts(r?.data || [])).catch(() => {});
+          refreshUpiCount();
+        }
       }
     } catch (err) {
-      setFormError(err.response?.data?.message || 'Failed to create WhatsApp billing order.');
+      setFormError(
+        err.response?.data?.message ||
+          (editingOrder ? 'Failed to update WhatsApp billing order.' : 'Failed to create WhatsApp billing order.')
+      );
     } finally {
       setSubmitting(false);
     }
@@ -742,6 +867,26 @@ export const WhatsAppBilling = () => {
           </a>
         </div>
       </div>
+
+      <div ref={formTopRef} />
+
+      {editingOrder && (
+        <div className="bg-amber-50 border-2 border-amber-400 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-amber-950 font-semibold">
+            <Pencil className="w-4 h-4 text-[#641B32]" />
+            <span>
+              Editing Created Order <span className="font-mono font-extrabold text-[#641B32]">#{editingOrder.orderNumber}</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleResetForm}
+            className="px-3 py-1 rounded bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold cursor-pointer"
+          >
+            Cancel Edit
+          </button>
+        </div>
+      )}
 
       <form onSubmit={handleSubmitOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left 7 Cols: Contact Picker + Address Paste + Product Photos */}
@@ -966,46 +1111,45 @@ export const WhatsAppBilling = () => {
                   required
                   value={shippingPhone}
                   onChange={(e) => setShippingPhone(e.target.value)}
-                  placeholder="10-digit WhatsApp / Mobile"
+                  onBlur={() => {
+                    const norm = normalizeIndianPhone(shippingPhone);
+                    if (norm) setShippingPhone(norm);
+                  }}
+                  placeholder="10-digit mobile or +91 ..."
                   className="w-full px-3 py-2 border border-neutral-300 rounded font-mono focus:outline-none focus:border-[#641B32]"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block font-semibold text-neutral-700 mb-1">
-                  Address Line 1 <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-semibold text-neutral-700">
+                    Address (Auto Lines) <span className="text-rose-500">*</span>
+                  </label>
+                  {shippingAddress.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShippingAddress(wrapAddressIntoLines(shippingAddress, 40).join('\n'))}
+                      className="text-[10px] font-semibold text-[#641B32] hover:underline cursor-pointer"
+                    >
+                      Format into Lines
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  rows={3}
                   required
-                  value={shippingAddressLine1}
-                  onChange={(e) => setShippingAddressLine1(e.target.value)}
-                  placeholder="House / Flat / Building / Street"
-                  className="w-full px-3 py-2 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-neutral-700 mb-1">
-                  Address Line 2 / Area
-                </label>
-                <input
-                  type="text"
-                  value={shippingAddressLine2}
-                  onChange={(e) => setShippingAddressLine2(e.target.value)}
-                  placeholder="Colony / Locality / Taluka"
-                  className="w-full px-3 py-2 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-neutral-700 mb-1">Landmark</label>
-                <input
-                  type="text"
-                  value={shippingLandmark}
-                  onChange={(e) => setShippingLandmark(e.target.value)}
-                  placeholder="Near temple / chowk (optional)"
-                  className="w-full px-3 py-2 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32]"
+                  value={shippingAddress}
+                  onChange={(e) => setShippingAddress(e.target.value)}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData?.getData('text');
+                    if (pasted && !pasted.includes('\n') && pasted.trim().length > 42) {
+                      e.preventDefault();
+                      const formatted = wrapAddressIntoLines(pasted, 40).join('\n');
+                      setShippingAddress((prev) => (prev.trim() ? `${prev.trim()}\n${formatted}` : formatted));
+                    }
+                  }}
+                  placeholder="House / Flat / Building / Street / Colony (long lines convert automatically into label lines)"
+                  className="w-full px-3 py-2 border border-neutral-300 rounded focus:outline-none focus:border-[#641B32] leading-snug"
                 />
               </div>
 
@@ -1041,12 +1185,30 @@ export const WhatsAppBilling = () => {
                   <input
                     type="text"
                     required
-                    maxLength={6}
+                    maxLength={10}
                     value={shippingPincode}
-                    onChange={(e) => setShippingPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    onChange={(e) => {
+                      const cleanPin = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setShippingPincode(cleanPin);
+                      if (cleanPin.length === 6) {
+                        resolveDistrictAndStateByPincode(cleanPin, true);
+                      } else {
+                        setPincodeInfo(null);
+                      }
+                    }}
                     placeholder="416013"
                     className="w-full px-2.5 py-2 border border-neutral-300 rounded font-mono font-bold focus:outline-none focus:border-[#641B32]"
                   />
+                  {pincodeInfo && (
+                    <div className="mt-1 flex items-center gap-1 text-[10px] text-emerald-700 font-medium">
+                      <MapPin className="w-3 h-3 shrink-0" />
+                      <span>
+                        {pincodeInfo.loading
+                          ? 'Looking up district & state...'
+                          : [pincodeInfo.district, pincodeInfo.state].filter(Boolean).join(', ')}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1322,6 +1484,15 @@ export const WhatsAppBilling = () => {
                 </div>
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() => setItems((prev) => [...prev, createEmptyItem(prev.length + 1)])}
+              className="w-full py-2 border-2 border-dashed border-[#641B32]/40 hover:border-[#641B32] hover:bg-[#641B32]/5 rounded-lg inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#641B32] cursor-pointer transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Item</span>
+            </button>
 
             <label className="inline-flex items-center gap-2 text-xs text-neutral-600 cursor-pointer">
               <input
@@ -1604,7 +1775,11 @@ export const WhatsAppBilling = () => {
                 className="w-full bg-[#641B32] hover:bg-[#7B1E35] text-white py-2.5 text-xs font-bold"
               >
                 {submitting
-                  ? 'Saving Order & Generating Bill...'
+                  ? editingOrder
+                    ? 'Saving Order Changes...'
+                    : 'Saving Order & Generating Bill...'
+                  : editingOrder
+                  ? `Save Changes (#${editingOrder.orderNumber}) & Print Label / Bill`
                   : 'Create Order (To Be Shipped) & Print Label / Bill'}
               </Button>
               <button
@@ -1612,7 +1787,7 @@ export const WhatsAppBilling = () => {
                 onClick={handleResetForm}
                 className="w-full py-2 border border-neutral-300 rounded text-xs font-medium text-neutral-600 hover:bg-neutral-50 cursor-pointer"
               >
-                Clear Form
+                {editingOrder ? 'Cancel Edit' : 'Clear Form'}
               </button>
             </div>
           </div>
@@ -1825,6 +2000,15 @@ export const WhatsAppBilling = () => {
                       <Share2 className="w-3.5 h-3.5" />
                       <span>Share Bill</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStartEditOrder(ord)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-amber-300 bg-amber-50 text-amber-900 text-[11px] font-semibold hover:bg-amber-100 cursor-pointer"
+                      title="Edit this order's address, items, price or payment"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
                     <Link
                       to={`/admin/orders/${ord.id}`}
                       className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-neutral-300 bg-white text-neutral-700 text-[11px] font-medium hover:bg-neutral-50"
@@ -1890,6 +2074,14 @@ export const WhatsAppBilling = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleStartEditOrder(previewOrder)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded text-xs font-bold cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => shareBillOnWhatsApp(previewOrder)}

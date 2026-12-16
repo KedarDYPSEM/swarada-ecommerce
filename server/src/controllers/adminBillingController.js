@@ -36,6 +36,24 @@ const createWhatsAppOrder = catchAsync(async (req, res) => {
   });
 });
 
+const updateWhatsAppOrder = catchAsync(async (req, res) => {
+  const order = await adminBillingService.updateWhatsAppOrder(
+    req.params.id,
+    req.body,
+    req.user?.id
+  );
+  res.json({
+    success: true,
+    message: `WhatsApp order #${order.orderNumber} updated successfully`,
+    data: order,
+  });
+});
+
+const lookupPincode = catchAsync(async (req, res) => {
+  const details = await adminBillingService.lookupPincodeDetails(req.params.pincode);
+  res.json({ success: true, data: details });
+});
+
 const listUpiEvents = catchAsync(async (req, res) => {
   const result = await adminUpiService.listUpiEvents();
   res.json({ success: true, data: result });
@@ -67,6 +85,8 @@ module.exports = {
   deleteContact,
   listWhatsAppOrders,
   createWhatsAppOrder,
+  updateWhatsAppOrder,
+  lookupPincode,
   listUpiEvents,
   regenerateUpiToken,
   linkUpiEvent,

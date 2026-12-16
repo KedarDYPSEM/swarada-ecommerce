@@ -121,7 +121,198 @@ const STATE_ABBR = {
 };
 
 /**
- * Extract Name, Phone, Pincode, City, State, and Address Lines from pasted WhatsApp text
+ * Strip WhatsApp multi-message copy prefixes ([time, date] Sender Name: / date, time - Sender Name:)
+ */
+export const stripWhatsAppMessagePrefixes = (rawText = '') => {
+  if (!rawText || typeof rawText !== 'string') return '';
+  return rawText
+    .replace(/\r/g, '')
+    .replace(/[\u200e\u200f\ufeff]/g, '')
+    .replace(/[\u00a0\u202f]/g, ' ')
+    .split('\n')
+    .map((line) => {
+      let s = line.trim();
+      if (!s) return '';
+      // [12:17 pm, 12/02/2026] Kedar Durugade: message  OR  [12/02/2026, 12:17:05 pm] +91 98...: message
+      s = s.replace(
+        /^\[[^\]]*(?:\d{1,2}:\d{2}|\d{1,4}[\/\-.\s]\d{1,2}[\/\-.\s]\d{2,4})[^\]]*\]\s*(?:~?\s*[^:\n]{1,80}?:\s*)?/i,
+        ''
+      );
+      // 12/02/2026, 12:17 pm - Kedar Durugade: message
+      s = s.replace(
+        /^\d{1,4}[\/\-]\d{1,2}[\/\-]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?\s*[-–—]\s*(?:~?\s*[^:\n]{1,80}?:\s*)?/i,
+        ''
+      );
+      if (
+        /^(?:forwarded(?:\s+many\s+times)?|media omitted|<media omitted>|image omitted|this message was deleted)$/i.test(
+          s.trim()
+        )
+      ) {
+        return '';
+      }
+      return s.trim();
+    })
+    .filter(Boolean)
+    .join('\n');
+};
+
+/**
+ * Automatically wrap a long single-line or free-form address into neat printable lines
+ */
+export const wrapAddressIntoLines = (rawAddress = '', maxCharsPerLine = 40) => {
+  if (!rawAddress || typeof rawAddress !== 'string') return [];
+  const inputLines = rawAddress
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((l) => l.replace(/\s{2,}/g, ' ').trim())
+    .filter(Boolean);
+
+  const outLines = [];
+  for (const line of inputLines) {
+    if (line.length <= maxCharsPerLine) {
+      outLines.push(line);
+      continue;
+    }
+
+    // First try breaking nicely on comma segments
+    const commaParts = line
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    if (commaParts.length > 1) {
+      let current = '';
+      for (let i = 0; i < commaParts.length; i++) {
+        const piece = i < commaParts.length - 1 ? `${commaParts[i]},` : commaParts[i];
+        const candidate = current ? `${current} ${piece}` : piece;
+        if (candidate.length <= maxCharsPerLine) {
+          current = candidate;
+        } else {
+          if (current) outLines.push(current);
+          if (piece.length <= maxCharsPerLine) {
+            current = piece;
+          } else {
+            const words = piece.split(/\s+/);
+            let wLine = '';
+            for (const w of words) {
+              const wCand = wLine ? `${wLine} ${w}` : w;
+              if (wCand.length <= maxCharsPerLine) {
+                wLine = wCand;
+              } else {
+                if (wLine) outLines.push(wLine);
+                wLine = w;
+              }
+            }
+            current = wLine;
+          }
+        }
+      }
+      if (current) outLines.push(current);
+    } else {
+      const words = line.split(/\s+/);
+      let current = '';
+      for (const w of words) {
+        const candidate = current ? `${current} ${w}` : w;
+        if (candidate.length <= maxCharsPerLine) {
+          current = candidate;
+        } else {
+          if (current) outLines.push(current);
+          current = w;
+        }
+      }
+      if (current) outLines.push(current);
+    }
+  }
+
+  return outLines;
+};
+
+/**
+ * Split multi-line address cleanly across shippingAddressLine1 / shippingAddressLine2 (safe for VARCHAR(191))
+ */
+export const splitAddressForStorage = (rawAddress = '') => {
+  const lines = String(rawAddress || '')
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) {
+    return { shippingAddressLine1: '', shippingAddressLine2: '' };
+  }
+
+  const line1Parts = [];
+  const line2Parts = [];
+  for (const ln of lines) {
+    const candidate = [...line1Parts, ln].join('\n');
+    if (candidate.length <= 185 && line2Parts.length === 0) {
+      line1Parts.push(ln);
+    } else {
+      line2Parts.push(ln);
+    }
+  }
+
+  // Edge case: single huge line > 185 chars with no newlines
+  if (line1Parts.length === 0) {
+    const wrapped = wrapAddressIntoLines(lines.join(', '), 42);
+    for (const ln of wrapped) {
+      const candidate = [...line1Parts, ln].join('\n');
+      if (candidate.length <= 185 && line2Parts.length === 0) {
+        line1Parts.push(ln);
+      } else {
+        line2Parts.push(ln);
+      }
+    }
+  }
+
+  return {
+    shippingAddressLine1: line1Parts.join('\n').slice(0, 190),
+    shippingAddressLine2: line2Parts.join('\n').slice(0, 190),
+  };
+};
+
+export const combineAddressLines = (orderOrAddr, maxCharsPerLine = 42) => {
+  if (!orderOrAddr) return [];
+  const rawParts = [
+    orderOrAddr.shippingAddressLine1 || orderOrAddr.shippingAddress1 || '',
+    orderOrAddr.shippingAddressLine2 || orderOrAddr.shippingAddress2 || '',
+    orderOrAddr.shippingLandmark ? `Landmark: ${orderOrAddr.shippingLandmark}` : '',
+  ]
+    .map((p) => String(p || '').trim())
+    .filter(Boolean);
+
+  if (rawParts.length === 0) return [];
+  return wrapAddressIntoLines(rawParts.join('\n'), maxCharsPerLine);
+};
+
+export const inferStateFromPincodePrefix = (pin = '') => {
+  const clean = String(pin).replace(/\D/g, '');
+  if (clean.length < 2) return '';
+  const pin2 = parseInt(clean.slice(0, 2), 10);
+  if (pin2 === 11) return 'Delhi';
+  if (pin2 >= 12 && pin2 <= 13) return 'Haryana';
+  if (pin2 >= 14 && pin2 <= 16) return 'Punjab';
+  if (pin2 === 17) return 'Himachal Pradesh';
+  if (pin2 >= 18 && pin2 <= 19) return 'Jammu and Kashmir';
+  if (pin2 >= 20 && pin2 <= 28) return 'Uttar Pradesh';
+  if (pin2 >= 30 && pin2 <= 34) return 'Rajasthan';
+  if (pin2 >= 36 && pin2 <= 39) return 'Gujarat';
+  if (pin2 >= 40 && pin2 <= 44) return 'Maharashtra';
+  if (pin2 >= 45 && pin2 <= 48) return 'Madhya Pradesh';
+  if (pin2 === 49) return 'Chhattisgarh';
+  if (pin2 >= 50 && pin2 <= 53) return 'Telangana';
+  if (pin2 >= 56 && pin2 <= 59) return 'Karnataka';
+  if (pin2 >= 60 && pin2 <= 64) return 'Tamil Nadu';
+  if (pin2 >= 67 && pin2 <= 69) return 'Kerala';
+  if (pin2 >= 70 && pin2 <= 74) return 'West Bengal';
+  if (pin2 >= 75 && pin2 <= 77) return 'Odisha';
+  if (pin2 === 78) return 'Assam';
+  if (pin2 >= 80 && pin2 <= 85) return 'Bihar';
+  return '';
+};
+
+/**
+ * Extract Name, Phone, Pincode, City, State, and auto-wrapped Address from pasted WhatsApp text
  */
 export const parseIndianAddressBlock = (rawText = '') => {
   const result = {
@@ -130,6 +321,7 @@ export const parseIndianAddressBlock = (rawText = '') => {
     shippingPincode: '',
     shippingCity: '',
     shippingState: 'Maharashtra',
+    shippingAddress: '',
     shippingAddressLine1: '',
     shippingAddressLine2: '',
     shippingLandmark: '',
@@ -137,33 +329,66 @@ export const parseIndianAddressBlock = (rawText = '') => {
 
   if (!rawText || !rawText.trim()) return result;
 
-  let working = rawText
-    .replace(/\r/g, '')
-    .replace(/\u200e|\u200f|\ufeff/g, '')
-    .trim();
+  // Strip WhatsApp multi-message [time, date] Sender: headers FIRST
+  let working = stripWhatsAppMessagePrefixes(rawText);
+  if (!working) return result;
 
-  // 1. Extract phone numbers (prefer 10-digit Indian mobile numbers starting 6-9)
-  const phoneRegex = /(?:\+?\s*91[\s.-]*)?0?([6-9]\d{4}[\s.-]*\d{5}|[6-9]\d{9})\b/g;
+  // 1. Extract phone numbers (handles +91, 0091, 91, 0, spaces/dashes, or international country codes)
   const phoneMatches = [];
+  const indianPhoneRegex =
+    /(?<!\d)(?:(?:\+?\s*(?:00)?91|0)[\s.-]*)?([6-9](?:[\s.-]*\d){9})(?!\d)/g;
   let pm;
-  while ((pm = phoneRegex.exec(working)) !== null) {
+  while ((pm = indianPhoneRegex.exec(working)) !== null) {
     const clean = pm[1].replace(/\D/g, '');
     if (clean.length === 10) {
       phoneMatches.push({ full: pm[0], clean });
+    }
+  }
+  if (phoneMatches.length === 0) {
+    const intlRegex = /(\+\d{1,3}[\s.-]*(?:\d[\s.-]*){8,14}\d)(?!\d)/g;
+    while ((pm = intlRegex.exec(working)) !== null) {
+      const clean = normalizeIndianPhone(pm[1]);
+      if (clean.length === 10) {
+        phoneMatches.push({ full: pm[0], clean });
+      }
     }
   }
   if (phoneMatches.length > 0) {
     result.shippingPhone = phoneMatches[0].clean;
   }
 
-  // 2. Extract 6-digit pincode (mask phone first so last 6 digits of phone are never treated as pincode)
+  // 2. Mask phones out before detecting 6-digit pincode (supports 416013, 416 013, 41 6013, 41 60 13, 416-013)
   let withoutPhones = working;
   for (const m of phoneMatches) {
-    withoutPhones = withoutPhones.replace(m.full, ' ');
+    withoutPhones = withoutPhones.split(m.full).join(' ');
   }
-  const pinMatch = withoutPhones.match(/(?:pin\s*(?:code)?\s*[:\-]?\s*)?\b([1-9]\d{5})\b/i);
-  if (pinMatch) {
-    result.shippingPincode = pinMatch[1];
+
+  const pinCandidates = [];
+  const pinRegex = /(?:pin\s*(?:code)?\s*[:\-]?\s*)?(?<!\d)([1-8](?:[\s-]?\d){5})(?!\d)/gi;
+  let pinMatch;
+  while ((pinMatch = pinRegex.exec(withoutPhones)) !== null) {
+    const rawSeg = pinMatch[1].trim();
+    const digits = rawSeg.replace(/\D/g, '');
+    // Reject weird single-digit-then-space groupings like "1 23456" unless explicitly prefixed with "pin"
+    const hasExplicitPinLabel = /^pin/i.test(pinMatch[0]);
+    const validGrouping =
+      /^[1-8]\d{5}$/.test(rawSeg) ||
+      /^[1-8]\d{2}[\s-]\d{3}$/.test(rawSeg) ||
+      /^[1-8]\d[\s-]\d{4}$/.test(rawSeg) ||
+      /^[1-8]\d[\s-]\d{2}[\s-]\d{2}$/.test(rawSeg) ||
+      /^[1-8]\d{3}[\s-]\d{2}$/.test(rawSeg) ||
+      hasExplicitPinLabel;
+
+    if (digits.length === 6 && validGrouping) {
+      pinCandidates.push({ full: pinMatch[0], rawSeg, digits, explicit: hasExplicitPinLabel });
+    }
+  }
+
+  let matchedPinObj = null;
+  if (pinCandidates.length > 0) {
+    const explicitPin = pinCandidates.find((c) => c.explicit);
+    matchedPinObj = explicitPin || pinCandidates[pinCandidates.length - 1];
+    result.shippingPincode = matchedPinObj.digits;
   }
 
   // 3. Extract state (explicit state name -> pincode prefix -> safe abbreviation fallback)
@@ -177,29 +402,17 @@ export const parseIndianAddressBlock = (rawText = '') => {
     }
   }
   if (!explicitStateFound && result.shippingPincode) {
-    const pin2 = parseInt(result.shippingPincode.slice(0, 2), 10);
-    if (pin2 === 11) { result.shippingState = 'Delhi'; explicitStateFound = true; }
-    else if (pin2 >= 12 && pin2 <= 13) { result.shippingState = 'Haryana'; explicitStateFound = true; }
-    else if (pin2 >= 14 && pin2 <= 16) { result.shippingState = 'Punjab'; explicitStateFound = true; }
-    else if (pin2 === 17) { result.shippingState = 'Himachal Pradesh'; explicitStateFound = true; }
-    else if (pin2 >= 18 && pin2 <= 19) { result.shippingState = 'Jammu and Kashmir'; explicitStateFound = true; }
-    else if (pin2 >= 20 && pin2 <= 28) { result.shippingState = 'Uttar Pradesh'; explicitStateFound = true; }
-    else if (pin2 >= 30 && pin2 <= 34) { result.shippingState = 'Rajasthan'; explicitStateFound = true; }
-    else if (pin2 >= 36 && pin2 <= 39) { result.shippingState = 'Gujarat'; explicitStateFound = true; }
-    else if (pin2 >= 40 && pin2 <= 44) { result.shippingState = 'Maharashtra'; explicitStateFound = true; }
-    else if (pin2 >= 45 && pin2 <= 48) { result.shippingState = 'Madhya Pradesh'; explicitStateFound = true; }
-    else if (pin2 === 49) { result.shippingState = 'Chhattisgarh'; explicitStateFound = true; }
-    else if (pin2 >= 50 && pin2 <= 53) { result.shippingState = 'Telangana'; explicitStateFound = true; }
-    else if (pin2 >= 56 && pin2 <= 59) { result.shippingState = 'Karnataka'; explicitStateFound = true; }
-    else if (pin2 >= 60 && pin2 <= 64) { result.shippingState = 'Tamil Nadu'; explicitStateFound = true; }
-    else if (pin2 >= 67 && pin2 <= 69) { result.shippingState = 'Kerala'; explicitStateFound = true; }
-    else if (pin2 >= 70 && pin2 <= 74) { result.shippingState = 'West Bengal'; explicitStateFound = true; }
-    else if (pin2 >= 75 && pin2 <= 77) { result.shippingState = 'Odisha'; explicitStateFound = true; }
-    else if (pin2 === 78) { result.shippingState = 'Assam'; explicitStateFound = true; }
-    else if (pin2 >= 80 && pin2 <= 85) { result.shippingState = 'Bihar'; explicitStateFound = true; }
+    const inferred = inferStateFromPincodePrefix(result.shippingPincode);
+    if (inferred) {
+      result.shippingState = inferred;
+      explicitStateFound = true;
+    }
   }
   if (!explicitStateFound) {
-    const cleanedForAbbr = withoutPhones.replace(/\b(?:near|opp|beside)?\s*HP\s*(?:petrol|pump|gas|agency|oil)\b/gi, ' ');
+    const cleanedForAbbr = withoutPhones.replace(
+      /\b(?:near|opp|beside)?\s*HP\s*(?:petrol|pump|gas|agency|oil)\b/gi,
+      ' '
+    );
     for (const [abbr, full] of Object.entries(STATE_ABBR)) {
       if (new RegExp(`\\b${abbr}\\b`).test(cleanedForAbbr)) {
         result.shippingState = full;
@@ -208,7 +421,7 @@ export const parseIndianAddressBlock = (rawText = '') => {
     }
   }
 
-  // 4. Break into clean lines for Name / Address / Landmark / City
+  // 4. Break into clean lines for Name / City / Address
   const rawLines = working
     .split('\n')
     .map((l) => l.trim())
@@ -216,25 +429,21 @@ export const parseIndianAddressBlock = (rawText = '') => {
 
   const labelClean = (line) =>
     line
-      .replace(/^(to|name|customer\s*name|receiver|add(?:ress)?|delivery\s*address|landmark|near|city|dist(?:rict)?|state|pin(?:\s*code)?|mob(?:ile)?|ph(?:one)?|contact|no\.?)\s*[:\-]\s*/i, '')
+      .replace(
+        /^(to|name|customer\s*name|receiver|add(?:ress)?|delivery\s*address|landmark|near|city|dist(?:rict)?|state|pin(?:\s*code)?|mob(?:ile)?|ph(?:one)?|contact|no\.?)\s*[:\-]\s*/i,
+        ''
+      )
       .trim();
 
   const bodyLines = [];
   for (const line of rawLines) {
     const lower = line.toLowerCase();
 
-    // Standalone "To," line
     if (/^to[,:\s]*$/i.test(line)) continue;
-
-    // Extract landmark line explicitly if tagged
-    if (/^(landmark|near)\s*[:\-]/i.test(line) && !result.shippingLandmark) {
-      result.shippingLandmark = labelClean(line);
-      continue;
-    }
 
     // Explicit City/District line
     if (/^(city|dist|district|taluka|tal)\s*[:\-]/i.test(line) && !result.shippingCity) {
-      const c = labelClean(line).replace(/\d{6}/g, '').replace(/[,-]+$/g, '').trim();
+      const c = labelClean(line).replace(/\d/g, '').replace(/[,-]+$/g, '').trim();
       if (c) result.shippingCity = c;
       continue;
     }
@@ -248,15 +457,24 @@ export const parseIndianAddressBlock = (rawText = '') => {
       }
     }
 
-    // Strip phone numbers and pin label fragments from address line
+    // Strip phone numbers and pincode (including spaced pincodes) from address line
     let cleaned = line;
     for (const m of phoneMatches) {
-      cleaned = cleaned.replace(m.full, ' ');
+      cleaned = cleaned.split(m.full).join(' ');
     }
+    if (matchedPinObj) {
+      cleaned = cleaned
+        .split(matchedPinObj.full)
+        .join(' ')
+        .split(matchedPinObj.rawSeg)
+        .join(' ')
+        .split(matchedPinObj.digits)
+        .join(' ');
+    }
+
     cleaned = cleaned
       .replace(/(?:mob(?:ile)?|ph(?:one)?|contact|whatsapp|tel|call)\s*(?:no\.?|number)?\s*[:\-]?\s*/gi, ' ')
-      .replace(/(?:pin\s*(?:code)?)\s*[:\-]?\s*\d{6}/gi, ' ')
-      .replace(result.shippingPincode ? new RegExp(`\\b${result.shippingPincode}\\b`, 'g') : /$^/, ' ')
+      .replace(/(?:pin\s*(?:code)?)\s*[:\-]?\s*/gi, ' ')
       .replace(/^(to|address|add)\s*[:\-,]\s*/i, '')
       .replace(/^[,.\-\s]+|[,.\-\s]+$/g, '')
       .replace(/\s{2,}/g, ' ')
@@ -264,7 +482,6 @@ export const parseIndianAddressBlock = (rawText = '') => {
 
     if (!cleaned) continue;
 
-    // If line is purely the state name, skip pushing to street lines
     if (
       INDIAN_STATES.some((s) => s.toLowerCase() === cleaned.toLowerCase()) ||
       Object.keys(STATE_ABBR).some((k) => k === cleaned.toUpperCase())
@@ -272,13 +489,12 @@ export const parseIndianAddressBlock = (rawText = '') => {
       continue;
     }
 
-    // Skip lines that only had phone/pin labels
-    if (/^(pin|pincode|mobile|phone|ph|no)$/i.test(lower)) continue;
+    if (/^(pin|pincode|mobile|phone|ph|no|state)$/i.test(lower)) continue;
 
     bodyLines.push(cleaned);
   }
 
-  // First non-empty line is Name if not explicitly labeled and looks like a person's name
+  // First non-empty line is Name if not explicitly labeled
   if (!result.shippingName && bodyLines.length > 0) {
     result.shippingName = bodyLines.shift();
   }
@@ -295,7 +511,11 @@ export const parseIndianAddressBlock = (rawText = '') => {
         .replace(new RegExp(`\\b${result.shippingState}\\b`, 'i'), '')
         .replace(/^(dist|district|city)\s+/i, '')
         .trim();
-      if (candidate && candidate.length <= 35 && !/\d{3,}/.test(candidate)) {
+      const isStreetLike =
+        /\b(?:near|opp(?:osite)?|beside|behind|above|below|front|landmark|lane|road|rd|street|st|nagar|colony|residency|apartment|apartments|apt|floor|flr|flat|sector|phase|block|plot|house|society|chs|wing|bldg|building|chowk|complex|plaza|mall|tower|garden|park|mandir|temple|school|college|hospital)\b/i.test(
+          candidate
+        );
+      if (candidate && candidate.length <= 35 && !/\d/.test(candidate) && !isStreetLike) {
         result.shippingCity = candidate;
         if (parts.length === 1 && bodyLines.length > 1) {
           bodyLines.pop();
@@ -307,12 +527,12 @@ export const parseIndianAddressBlock = (rawText = '') => {
     }
   }
 
-  if (bodyLines.length === 1) {
-    result.shippingAddressLine1 = bodyLines[0];
-  } else if (bodyLines.length >= 2) {
-    result.shippingAddressLine1 = bodyLines[0];
-    result.shippingAddressLine2 = bodyLines.slice(1).join(', ');
-  }
+  // Automatically convert remaining address text into clean multi-line format
+  const wrappedLines = wrapAddressIntoLines(bodyLines.filter(Boolean).join('\n'), 40);
+  result.shippingAddress = wrappedLines.join('\n');
+  const stored = splitAddressForStorage(result.shippingAddress);
+  result.shippingAddressLine1 = stored.shippingAddressLine1;
+  result.shippingAddressLine2 = stored.shippingAddressLine2;
 
   return result;
 };
@@ -436,8 +656,8 @@ export const buildWhatsAppBillText = (order) => {
     `*Customer:* ${order.shippingName}`,
     `*Mobile:* ${order.shippingPhone}`,
     `*Address:* ${[
-      order.shippingAddressLine1 || order.shippingAddress1,
-      order.shippingAddressLine2 || order.shippingAddress2,
+      String(order.shippingAddressLine1 || order.shippingAddress1 || '').replace(/\n+/g, ', '),
+      String(order.shippingAddressLine2 || order.shippingAddress2 || '').replace(/\n+/g, ', '),
       order.shippingLandmark ? `Near ${order.shippingLandmark}` : '',
       `${order.shippingCity}, ${order.shippingState} - ${order.shippingPincode}`,
     ]
@@ -571,7 +791,7 @@ export const shareBillImageOrDownload = async (order) => {
   ctx.font = 'bold 19px sans-serif';
   ctx.fillText(String(order.shippingName || '').toUpperCase().slice(0, 34), 44, 204);
   ctx.font = '15px sans-serif';
-  const addr1 = `${order.shippingAddressLine1 || ''} ${order.shippingAddressLine2 || ''}`.trim();
+  const addr1 = `${order.shippingAddressLine1 || ''} ${order.shippingAddressLine2 || ''}`.replace(/\s*\n+\s*/g, ', ').trim();
   ctx.fillText(addr1.slice(0, 52), 44, 228);
   ctx.font = 'bold 15px sans-serif';
   ctx.fillText(`${order.shippingCity}, ${order.shippingState} - ${order.shippingPincode}`, 44, 250);

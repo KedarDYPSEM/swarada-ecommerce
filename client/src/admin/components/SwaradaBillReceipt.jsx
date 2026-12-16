@@ -50,9 +50,9 @@ export const SwaradaBillReceipt = ({ order, id = 'bill-receipt-printable' }) => 
         <div className="min-w-0 break-words space-y-0.5">
           <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Billed To</div>
           <div className="font-extrabold text-sm uppercase">{order.shippingName}</div>
-          <div>{order.shippingAddressLine1 || order.shippingAddress1}</div>
+          <div className="whitespace-pre-line">{order.shippingAddressLine1 || order.shippingAddress1}</div>
           {(order.shippingAddressLine2 || order.shippingAddress2) && (
-            <div>{order.shippingAddressLine2 || order.shippingAddress2}</div>
+            <div className="whitespace-pre-line">{order.shippingAddressLine2 || order.shippingAddress2}</div>
           )}
           {order.shippingLandmark && <div className="text-neutral-600">Landmark: {order.shippingLandmark}</div>}
           <div className="font-bold">
