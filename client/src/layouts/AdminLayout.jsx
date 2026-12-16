@@ -110,6 +110,36 @@ export const AdminLayout = () => {
   }, [fetchNotifications]);
 
   useEffect(() => {
+    const prevTitle = document.title;
+    document.title = 'Swarada Saree Center Admin';
+
+    const iconLinks = Array.from(
+      document.querySelectorAll('link[rel*="icon"], link[rel="apple-touch-icon"]')
+    );
+    const saved = iconLinks.map((el) => ({ el, href: el.getAttribute('href') }));
+    let createdLink = null;
+
+    if (iconLinks.length > 0) {
+      iconLinks.forEach((el) => el.setAttribute('href', '/admin-favicon.png'));
+    } else {
+      createdLink = document.createElement('link');
+      createdLink.rel = 'icon';
+      createdLink.href = '/admin-favicon.png';
+      document.head.appendChild(createdLink);
+    }
+
+    return () => {
+      document.title = prevTitle;
+      saved.forEach(({ el, href }) => {
+        if (href !== null) el.setAttribute('href', href);
+      });
+      if (createdLink && createdLink.parentNode) {
+        createdLink.parentNode.removeChild(createdLink);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const handleClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
         setDropdownOpen(false);
@@ -190,11 +220,15 @@ export const AdminLayout = () => {
       >
         {/* Brand Banner */}
         <div className="p-5 border-b border-neutral-700 flex items-center justify-between bg-[#641B32]">
-          <div className="flex items-center space-x-2">
-            <Shield className="w-5 h-5 text-[#C5A05A]" />
+          <div className="flex items-center space-x-2.5">
+            <img
+              src="/admin-favicon.png"
+              alt="Swarada Saree Center Admin"
+              className="w-8 h-8 rounded object-cover border border-[#C5A05A]/40 shrink-0"
+            />
             <div>
-              <span className="font-heading text-lg font-bold tracking-wide uppercase">
-                Swarada
+              <span className="font-heading text-sm font-bold tracking-wide uppercase block leading-tight">
+                Swarada Saree Center
               </span>
               <span className="block text-[9px] tracking-widest text-[#C5A05A] uppercase">
                 Admin Center

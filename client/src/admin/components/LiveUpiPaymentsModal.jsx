@@ -156,8 +156,8 @@ export const LiveUpiPaymentsModal = ({
                 Setup Android Notification Listener App
               </div>
               <a
-                href="/SwaradaPayListener-v2.apk"
-                download="SwaradaPayListener-v2.apk"
+                href="/SwaradaSareeCenterAdmin.apk"
+                download="SwaradaSareeCenterAdmin.apk"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#641B32] hover:bg-[#7B1E35] text-white font-bold text-[11px]"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -215,7 +215,7 @@ export const LiveUpiPaymentsModal = ({
             <p className="text-[11px] text-neutral-600 leading-relaxed">
               1) Install the signed Release APK on your Android phone (if Play Protect asks, tap <strong>More details → Install anyway</strong>).{' '}
               2) If Android 13/14/15 blocks Notification Access as a "Restricted setting", open{' '}
-              <strong>Phone Settings → Apps → Swarada Pay Listener → 3 dots (⋮) → Allow restricted settings</strong>, then enable{' '}
+              <strong>Phone Settings → Apps → Swarada Saree Center Admin → 3 dots (⋮) → Allow restricted settings</strong>, then enable{' '}
               <strong>Notification Access</strong> & <strong>Unrestricted Battery</strong>.{' '}
               3) Paste the URL & Token above and tap <strong>Save & Test Connection</strong>.
             </p>
