@@ -156,7 +156,7 @@ export const LiveUpiPaymentsModal = ({
                 Setup Android Notification Listener App
               </div>
               <a
-                href="/SwaradaPayListener.apk"
+                href="/SwaradaPayListener-release.apk"
                 download="SwaradaPayListener.apk"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#641B32] hover:bg-[#7B1E35] text-white font-bold text-[11px]"
               >
@@ -213,8 +213,11 @@ export const LiveUpiPaymentsModal = ({
             </div>
 
             <p className="text-[11px] text-neutral-600 leading-relaxed">
-              Install the APK on the Android phone receiving your GPay / PhonePe / Paytm / Amazon Pay / WhatsApp Pay notifications, grant{' '}
-              <strong>Notification Access</strong> & <strong>Unrestricted Battery</strong>, paste the URL & Token, and tap <strong>Test Connection</strong>.
+              1) Install the signed Release APK on your Android phone (if Play Protect asks, tap <strong>More details → Install anyway</strong>).{' '}
+              2) If Android 13/14/15 blocks Notification Access as a "Restricted setting", open{' '}
+              <strong>Phone Settings → Apps → Swarada Pay Listener → 3 dots (⋮) → Allow restricted settings</strong>, then enable{' '}
+              <strong>Notification Access</strong> & <strong>Unrestricted Battery</strong>.{' '}
+              3) Paste the URL & Token above and tap <strong>Save & Test Connection</strong>.
             </p>
           </div>
         )}
