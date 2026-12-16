@@ -13,33 +13,33 @@ export const SwaradaBillReceipt = ({ order, id = 'bill-receipt-printable' }) => 
   return (
     <div
       id={id}
-      className="border-2 border-neutral-900 bg-white text-black font-sans mx-auto max-w-[640px] p-5 space-y-4"
+      className="border-2 border-neutral-900 bg-white text-black font-sans mx-auto w-full max-w-[640px] p-3 sm:p-5 space-y-3.5 sm:space-y-4 overflow-hidden"
     >
       {/* Header */}
-      <div className="flex items-start justify-between border-b-2 border-black pb-3 gap-4">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between border-b-2 border-black pb-3 gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <div className="bg-[#C40B14] px-1.5 py-1 rounded overflow-hidden shrink-0">
             <img
               src="/shipping-label-logo-v2.png"
               alt="Swarada Saree Center"
-              className="h-14 w-auto object-contain"
+              className="h-11 sm:h-14 w-auto object-contain"
             />
           </div>
-          <div>
-            <h2 className="text-lg font-black tracking-tight uppercase">Swarada Saree Center</h2>
-            <p className="text-[11px] text-neutral-700 leading-snug">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-black tracking-tight uppercase">Swarada Saree Center</h2>
+            <p className="text-[10.5px] sm:text-[11px] text-neutral-700 leading-snug">
               6B, Durugade Complex, Postal Colony, Jarag nagar - R.K. nagar road, Kolhapur 416013
             </p>
-            <p className="text-[11px] font-bold text-neutral-800">Mobile: 9325585754, 9209509810</p>
+            <p className="text-[10.5px] sm:text-[11px] font-bold text-neutral-800">Mobile: 9325585754, 9209509810</p>
           </div>
         </div>
 
-        <div className="text-right shrink-0">
+        <div className="sm:text-right shrink-0 flex sm:block items-center justify-between gap-2 pt-1 sm:pt-0 border-t sm:border-t-0 border-neutral-200">
           <div className="inline-block bg-black text-white text-[10px] font-bold uppercase tracking-widest px-2.5 py-1">
             Order Bill
           </div>
-          <div className="font-mono text-sm font-extrabold mt-1">#{order.orderNumber}</div>
-          <div className="text-[11px] text-neutral-600">
+          <div className="font-mono text-xs sm:text-sm font-extrabold sm:mt-1">#{order.orderNumber}</div>
+          <div className="text-[10.5px] sm:text-[11px] text-neutral-600">
             Date: {new Date(order.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
           </div>
         </div>
@@ -82,15 +82,15 @@ export const SwaradaBillReceipt = ({ order, id = 'bill-receipt-printable' }) => 
       </div>
 
       {/* Items Table */}
-      <div className="border border-neutral-800 rounded overflow-hidden">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-neutral-900 text-white uppercase text-[10px] tracking-wider">
+      <div className="border border-neutral-800 rounded overflow-x-auto">
+        <table className="w-full text-[11px] sm:text-xs text-left">
+          <thead className="bg-neutral-900 text-white uppercase text-[9.5px] sm:text-[10px] tracking-wider">
             <tr>
-              <th className="px-3 py-2">#</th>
-              <th className="px-3 py-2">Item & Photo</th>
-              <th className="px-3 py-2 text-center">Qty</th>
-              <th className="px-3 py-2 text-right">Rate</th>
-              <th className="px-3 py-2 text-right">Amount</th>
+              <th className="px-2 sm:px-3 py-2">#</th>
+              <th className="px-2 sm:px-3 py-2">Item & Photo</th>
+              <th className="px-2 sm:px-3 py-2 text-center">Qty</th>
+              <th className="px-2 sm:px-3 py-2 text-right">Rate</th>
+              <th className="px-2 sm:px-3 py-2 text-right">Amount</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-200">
@@ -98,25 +98,25 @@ export const SwaradaBillReceipt = ({ order, id = 'bill-receipt-printable' }) => 
               const imgUrl = resolveOrderItemImage(item, idx, waMeta);
               return (
                 <tr key={item.id || idx}>
-                  <td className="px-3 py-2 font-mono text-neutral-500">{idx + 1}</td>
-                  <td className="px-3 py-2">
-                    <div className="flex items-center gap-2.5">
+                  <td className="px-2 sm:px-3 py-2 font-mono text-neutral-500">{idx + 1}</td>
+                  <td className="px-2 sm:px-3 py-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <img
                         src={imgUrl}
                         alt={item.productName}
-                        className="w-10 h-12 object-cover rounded border border-neutral-300 shrink-0"
+                        className="w-9 h-11 sm:w-10 sm:h-12 object-cover rounded border border-neutral-300 shrink-0"
                       />
-                      <div>
-                        <div className="font-bold text-neutral-900">{item.productName}</div>
-                        <div className="text-[10px] text-neutral-500 font-mono">
+                      <div className="min-w-0">
+                        <div className="font-bold text-neutral-900 break-words">{item.productName}</div>
+                        <div className="text-[10px] text-neutral-500 font-mono truncate">
                           SKU: {item.sku || item.productSku}
                         </div>
                       </div>
                     </div>
                   </td>
-                  <td className="px-3 py-2 text-center font-semibold">{item.quantity}</td>
-                  <td className="px-3 py-2 text-right">{formatPrice(item.unitPrice)}</td>
-                  <td className="px-3 py-2 text-right font-bold">{formatPrice(item.total)}</td>
+                  <td className="px-2 sm:px-3 py-2 text-center font-semibold">{item.quantity}</td>
+                  <td className="px-2 sm:px-3 py-2 text-right whitespace-nowrap">{formatPrice(item.unitPrice)}</td>
+                  <td className="px-2 sm:px-3 py-2 text-right font-bold whitespace-nowrap">{formatPrice(item.total)}</td>
                 </tr>
               );
             })}

@@ -103,14 +103,14 @@ export const LiveUpiPaymentsModal = ({
     statusFilter === 'UNLINKED' ? events.filter((e) => e.status === 'UNLINKED') : events;
 
   return (
-    <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-lg max-w-2xl w-full p-5 space-y-4 shadow-2xl my-8 max-h-[90vh] flex flex-col">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3 shrink-0">
-          <div className="flex items-center gap-2">
-            <Smartphone className="w-5 h-5 text-[#641B32]" />
-            <div>
-              <h3 className="text-base font-bold text-[#292323]">
+    <div className="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+      <div className="bg-white rounded-lg max-w-2xl w-full shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+        {/* Pinned Header */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 p-3.5 sm:p-5 pb-3 shrink-0 bg-white">
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <Smartphone className="w-5 h-5 text-[#641B32] shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-[#292323] break-words">
                 {targetOrder
                   ? `Link Payment to Order #${targetOrder.orderNumber}`
                   : 'Live Received UPI Payments (Android Listener)'}
@@ -121,7 +121,7 @@ export const LiveUpiPaymentsModal = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowSetup((v) => !v)}
@@ -148,9 +148,11 @@ export const LiveUpiPaymentsModal = ({
           </div>
         </div>
 
+        {/* Scrollable Modal Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5 space-y-3.5">
         {/* Collapsible Android App Download & Token Setup */}
         {showSetup && (
-          <div className="bg-[#FAF7F2] border border-amber-200 rounded-lg p-4 space-y-3 text-xs shrink-0">
+          <div className="bg-[#FAF7F2] border border-amber-200 rounded-lg p-3 sm:p-4 space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-bold text-[#641B32]">
                 Setup Android Notification Listener App
@@ -166,9 +168,9 @@ export const LiveUpiPaymentsModal = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="bg-white p-2.5 rounded border border-neutral-200 space-y-1">
+              <div className="bg-white p-2.5 rounded border border-neutral-200 space-y-1 min-w-0">
                 <div className="text-[10px] font-bold uppercase text-neutral-500">1. Website URL</div>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 min-w-0">
                   <code className="font-mono text-[11px] text-neutral-900 truncate">
                     {endpointBase}
                   </code>
@@ -183,20 +185,20 @@ export const LiveUpiPaymentsModal = ({
                 </div>
               </div>
 
-              <div className="bg-white p-2.5 rounded border border-neutral-200 space-y-1">
-                <div className="flex items-center justify-between">
+              <div className="bg-white p-2.5 rounded border border-neutral-200 space-y-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-bold uppercase text-neutral-500">
                     2. Secret Device Token
                   </span>
                   <button
                     type="button"
                     onClick={handleRegenerateToken}
-                    className="text-[10px] text-rose-700 hover:underline cursor-pointer"
+                    className="text-[10px] text-rose-700 hover:underline cursor-pointer shrink-0"
                   >
                     Regenerate
                   </button>
                 </div>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 min-w-0">
                   <code className="font-mono text-[11px] text-neutral-900 truncate">
                     {deviceToken || 'Loading...'}
                   </code>
@@ -256,7 +258,7 @@ export const LiveUpiPaymentsModal = ({
         </div>
 
         {/* Events List */}
-        <div className="overflow-y-auto divide-y divide-neutral-100 border border-neutral-200 rounded-md flex-1">
+        <div className="divide-y divide-neutral-100 border border-neutral-200 rounded-md">
           {visibleEvents.length === 0 ? (
             <div className="p-8 text-center text-xs text-neutral-500 space-y-2">
               <p>
@@ -384,6 +386,7 @@ export const LiveUpiPaymentsModal = ({
               );
             })
           )}
+        </div>
         </div>
       </div>
     </div>

@@ -553,14 +553,14 @@ export const OrderDetail = () => {
 
       {/* ─── Printable Shipping Label / Bill Modal ──────────────── */}
       {printSlip && (
-        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-lg max-w-2xl w-full p-5 space-y-4 shadow-2xl relative my-8">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3 print:hidden">
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-lg max-w-2xl w-full shadow-2xl relative max-h-[92dvh] flex flex-col overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 p-3 sm:p-4 shrink-0 bg-white print:hidden">
               <div className="flex items-center space-x-2">
                 <button
                   type="button"
                   onClick={() => setPrintMode('label')}
-                  className={`inline-flex items-center space-x-1.5 px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                  className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
                     printMode === 'label'
                       ? 'bg-[#641B32] text-white'
                       : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
@@ -572,7 +572,7 @@ export const OrderDetail = () => {
                 <button
                   type="button"
                   onClick={() => setPrintMode('bill')}
-                  className={`inline-flex items-center space-x-1.5 px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                  className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
                     printMode === 'bill'
                       ? 'bg-[#641B32] text-white'
                       : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
@@ -582,36 +582,38 @@ export const OrderDetail = () => {
                   <span>Bill / Receipt</span>
                 </button>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => shareBillImageOrDownload(order)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-[#25D366] hover:bg-[#1EB956] text-white rounded text-xs font-bold cursor-pointer"
+                  className="inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 bg-[#25D366] hover:bg-[#1EB956] text-white rounded text-xs font-bold cursor-pointer"
                 >
                   <Share2 className="w-4 h-4" />
                   <span>Share Bill Image</span>
                 </button>
                 <button
                   onClick={handlePrintLabel}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-[#641B32] text-white hover:bg-[#7B1E35] rounded text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 bg-[#641B32] text-white hover:bg-[#7B1E35] rounded text-xs font-semibold cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                   <span>{printMode === 'bill' ? 'Print Bill' : 'Print Label'}</span>
                 </button>
                 <button
                   onClick={() => setPrintSlip(false)}
-                  className="px-3 py-1.5 border border-neutral-300 rounded text-xs font-medium text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                  className="px-2.5 sm:px-3 py-1.5 border border-neutral-300 rounded text-xs font-medium text-neutral-700 hover:bg-neutral-100 cursor-pointer"
                 >
                   Close
                 </button>
               </div>
             </div>
 
-            {printMode === 'bill' ? (
-              <SwaradaBillReceipt order={order} id="order-bill-printable" />
-            ) : (
-              <SwaradaShippingLabel order={order} id="shipping-label-printable" />
-            )}
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
+              {printMode === 'bill' ? (
+                <SwaradaBillReceipt order={order} id="order-bill-printable" />
+              ) : (
+                <SwaradaShippingLabel order={order} id="shipping-label-printable" />
+              )}
+            </div>
           </div>
         </div>
       )}

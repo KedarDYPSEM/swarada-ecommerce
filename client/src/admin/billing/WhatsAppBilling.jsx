@@ -924,14 +924,14 @@ export const WhatsAppBilling = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-6xl">
+    <div className="space-y-4 sm:space-y-6 max-w-6xl w-full min-w-0 overflow-x-hidden">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <span className="text-xs font-semibold tracking-widest uppercase text-[#C5A05A]">
             Admin-Only WhatsApp Desk
           </span>
-          <h1 className="text-2xl font-heading font-bold text-[#292323]">
+          <h1 className="text-xl sm:text-2xl font-heading font-bold text-[#292323]">
             WhatsApp Custom Billing & Shipping Label
           </h1>
           <p className="text-xs text-neutral-500 mt-0.5">
@@ -1004,11 +1004,11 @@ export const WhatsAppBilling = () => {
         </div>
       )}
 
-      <form onSubmit={handleSubmitOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <form onSubmit={handleSubmitOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 min-w-0">
         {/* Left 7 Cols: Contact Picker + Address Paste + Product Photos */}
-        <div className="lg:col-span-7 space-y-5">
+        <div className="lg:col-span-7 space-y-4 sm:space-y-5 min-w-0">
           {/* 1. Phone Contacts & Open WhatsApp Chat */}
-          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-5 space-y-3">
+          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-3.5 sm:p-5 space-y-3 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Smartphone className="w-4 h-4 text-[#641B32]" />
@@ -1057,8 +1057,8 @@ export const WhatsAppBilling = () => {
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
-              <div ref={contactBoxRef} className="relative flex-1">
+            <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center min-w-0">
+              <div ref={contactBoxRef} className="relative flex-1 min-w-0">
                 <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -1186,7 +1186,7 @@ export const WhatsAppBilling = () => {
           </div>
 
           {/* 2. Paste Address & Auto-Extract */}
-          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-5 space-y-4">
+          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-3.5 sm:p-5 space-y-4 min-w-0">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ClipboardPaste className="w-4 h-4 text-[#641B32]" />
@@ -1385,7 +1385,7 @@ export const WhatsAppBilling = () => {
           </div>
 
           {/* 3. Ordered Products & WhatsApp Product Photos */}
-          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-5 space-y-4">
+          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-3.5 sm:p-5 space-y-4 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Package className="w-4 h-4 text-[#641B32]" />
@@ -1423,16 +1423,16 @@ export const WhatsAppBilling = () => {
                 <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-neutral-200 rounded-md shadow-xl max-h-72 overflow-y-auto divide-y divide-neutral-100">
                   {filteredCatalog.map((prod) => (
                     <div key={prod.id} className="p-2.5 space-y-1.5 hover:bg-neutral-50">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <img
                             src={getProductCoverImage(prod)}
                             alt={prod.name}
-                            className="w-9 h-11 object-cover rounded border border-neutral-200"
+                            className="w-9 h-11 object-cover rounded border border-neutral-200 shrink-0"
                           />
-                          <div>
-                            <div className="text-xs font-bold text-neutral-900">{prod.name}</div>
-                            <div className="text-[10px] font-mono text-neutral-500">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-neutral-900 truncate">{prod.name}</div>
+                            <div className="text-[10px] font-mono text-neutral-500 truncate">
                               SKU: {prod.sku} • {formatPrice(prod.sellingPrice)}
                             </div>
                           </div>
@@ -1667,11 +1667,11 @@ export const WhatsAppBilling = () => {
         </div>
 
         {/* Right 5 Cols: Payment Method, Transaction Screenshot & Bill Summary */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="lg:col-span-5 space-y-4 sm:space-y-5 min-w-0">
           {/* 4. Payment Method & Optional Screenshot */}
           <div
             onPaste={handleProofPaste}
-            className="bg-white rounded-lg border border-neutral-200 shadow-xs p-5 space-y-4"
+            className="bg-white rounded-lg border border-neutral-200 shadow-xs p-3.5 sm:p-5 space-y-4 min-w-0"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1865,7 +1865,7 @@ export const WhatsAppBilling = () => {
           </div>
 
           {/* 5. Totals & Submit */}
-          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-5 space-y-4">
+          <div className="bg-white rounded-lg border border-neutral-200 shadow-xs p-3.5 sm:p-5 space-y-4 min-w-0">
             <h2 className="text-sm font-bold text-[#292323]">5. Bill Totals & Order Dispatch</h2>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
@@ -1955,8 +1955,8 @@ export const WhatsAppBilling = () => {
       </form>
 
       {/* Recent WhatsApp Orders History + Batch Label Printing */}
-      <div className="bg-white rounded-lg border border-neutral-200 shadow-xs overflow-hidden">
-        <div className="px-5 py-4 border-b border-neutral-200 space-y-3">
+      <div className="bg-white rounded-lg border border-neutral-200 shadow-xs overflow-hidden min-w-0">
+        <div className="px-3.5 sm:px-5 py-4 border-b border-neutral-200 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-[#292323]">
@@ -2067,11 +2067,11 @@ export const WhatsAppBilling = () => {
               return (
                 <div
                   key={ord.id}
-                  className={`px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-neutral-50 ${
+                  className={`px-3.5 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-neutral-50 ${
                     isChecked ? 'bg-amber-50/50' : ''
                   }`}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                     <input
                       type="checkbox"
                       checked={isChecked}
@@ -2091,8 +2091,8 @@ export const WhatsAppBilling = () => {
                         />
                       ))}
                     </div>
-                    <div className="text-xs space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-2">
+                    <div className="text-xs space-y-0.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                         <span className="font-mono font-bold text-[#641B32]">#{ord.orderNumber}</span>
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
                           {ord.status}
@@ -2130,7 +2130,7 @@ export const WhatsAppBilling = () => {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 w-full lg:w-auto lg:shrink-0">
                     {ord.paymentStatus === 'PENDING' && (
                       <button
                         type="button"
@@ -2220,41 +2220,41 @@ export const WhatsAppBilling = () => {
 
       {/* Preview & Print Modal (Shipping Label + Bill + WhatsApp Share) */}
       {previewOrder && (
-        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-lg max-w-2xl w-full p-5 space-y-4 shadow-2xl my-8">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3">
-              <div className="flex items-center gap-2">
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-lg max-w-2xl w-full shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 p-3 sm:p-4 shrink-0 bg-white">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => setPreviewTab('label')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                  className={`inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded text-[11px] sm:text-xs font-bold cursor-pointer ${
                     previewTab === 'label'
                       ? 'bg-[#641B32] text-white'
                       : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
                   }`}
                 >
-                  <Truck className="w-4 h-4" />
+                  <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   <span>Shipping Label</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreviewTab('bill')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                  className={`inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded text-[11px] sm:text-xs font-bold cursor-pointer ${
                     previewTab === 'bill'
                       ? 'bg-[#641B32] text-white'
                       : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
                   }`}
                 >
-                  <FileText className="w-4 h-4" />
+                  <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   <span>Bill / Receipt</span>
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => handleStartEditOrder(previewOrder)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded text-xs font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded text-[11px] sm:text-xs font-bold cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                   <span>Edit</span>
@@ -2263,11 +2263,11 @@ export const WhatsAppBilling = () => {
                   type="button"
                   disabled={sharingImage}
                   onClick={() => handleShareBillImage(previewOrder)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#25D366] hover:bg-[#1EB956] text-white rounded text-xs font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-[#25D366] hover:bg-[#1EB956] text-white rounded text-[11px] sm:text-xs font-bold cursor-pointer"
                   title="Share Bill Image on WhatsApp (generated in memory only)"
                 >
-                  <Share2 className="w-4 h-4" />
-                  <span>{sharingImage ? 'Preparing Image...' : 'Share Bill Image (WhatsApp)'}</span>
+                  <Share2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <span>{sharingImage ? 'Preparing...' : 'Share Bill Image'}</span>
                 </button>
                 <button
                   type="button"
@@ -2279,26 +2279,28 @@ export const WhatsAppBilling = () => {
                       previewTab === 'label' ? 'wa-shipping-label-printable' : 'wa-bill-receipt-printable'
                     );
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-neutral-900 hover:bg-black text-white rounded text-xs font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 bg-neutral-900 hover:bg-black text-white rounded text-[11px] sm:text-xs font-bold cursor-pointer"
                 >
-                  <Printer className="w-4 h-4" />
+                  <Printer className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   <span>{previewTab === 'label' ? 'Print Label' : 'Print Bill'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreviewOrder(null)}
-                  className="px-3 py-1.5 border border-neutral-300 rounded text-xs font-medium text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                  className="px-2.5 sm:px-3 py-1.5 border border-neutral-300 rounded text-[11px] sm:text-xs font-medium text-neutral-700 hover:bg-neutral-100 cursor-pointer"
                 >
                   Close
                 </button>
               </div>
             </div>
 
-            {previewTab === 'label' ? (
-              <SwaradaShippingLabel order={previewOrder} id="wa-shipping-label-printable" />
-            ) : (
-              <SwaradaBillReceipt order={previewOrder} id="wa-bill-receipt-printable" />
-            )}
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
+              {previewTab === 'label' ? (
+                <SwaradaShippingLabel order={previewOrder} id="wa-shipping-label-printable" />
+              ) : (
+                <SwaradaBillReceipt order={previewOrder} id="wa-bill-receipt-printable" />
+              )}
+            </div>
           </div>
         </div>
       )}

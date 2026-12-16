@@ -203,7 +203,7 @@ export const AdminLayout = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-neutral-100 flex">
+    <div className="min-h-screen bg-neutral-100 flex w-full overflow-x-hidden">
       {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
@@ -292,20 +292,20 @@ export const AdminLayout = () => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Header */}
-        <header className="h-16 bg-white border-b border-neutral-200 px-6 flex items-center justify-between sticky top-0 z-30 shadow-2xs">
-          <div className="flex items-center space-x-3">
+        <header className="h-14 sm:h-16 bg-white border-b border-neutral-200 px-3 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-30 shadow-2xs">
+          <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-1.5 text-neutral-700 hover:text-black"
+              className="lg:hidden p-1.5 text-neutral-700 hover:text-black shrink-0"
             >
               <Menu className="w-6 h-6" />
             </button>
-            <span className="text-xs font-medium text-neutral-500 hidden sm:inline">
+            <span className="text-xs font-medium text-neutral-500 hidden sm:inline truncate">
               Swarada Flagship Store Administration
             </span>
           </div>
 
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-2 sm:space-x-4 shrink-0">
             {/* Order Notification Bell */}
             <div className="relative" ref={dropdownRef}>
               <button
@@ -323,7 +323,7 @@ export const AdminLayout = () => {
               </button>
 
               {dropdownOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-neutral-200 rounded-xl shadow-2xl z-50 overflow-hidden">
+                <div className="absolute right-0 mt-2 w-[min(calc(100vw-1.5rem),24rem)] bg-white border border-neutral-200 rounded-xl shadow-2xl z-50 overflow-hidden">
                   <div className="px-4 py-3 bg-[#FFF9F0] border-b border-amber-200/60 flex items-center justify-between">
                     <div>
                       <h3 className="text-xs font-bold text-[#641B32] uppercase tracking-wider">
@@ -399,7 +399,7 @@ export const AdminLayout = () => {
               )}
             </div>
 
-            <div className="text-right">
+            <div className="text-right hidden sm:block">
               <p className="text-xs font-semibold text-[#292323]">
                 {user?.profile?.displayName || 'Administrator'}
               </p>
@@ -407,21 +407,21 @@ export const AdminLayout = () => {
                 {user?.role || 'SUPER_ADMIN'}
               </p>
             </div>
-            <div className="w-9 h-9 rounded-full bg-[#641B32] text-white flex items-center justify-center text-xs font-bold font-heading">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#641B32] text-white flex items-center justify-center text-xs font-bold font-heading shrink-0">
               A
             </div>
           </div>
         </header>
 
         {/* Admin Page Content */}
-        <main className="flex-1 p-6 md:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-5 md:p-8 max-w-7xl w-full mx-auto min-w-0">
           <Outlet />
         </main>
       </div>
 
       {/* Live Confirmed Order Toast Popup */}
       {liveToast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm w-full bg-[#140F11] text-white border border-[#D4AF37]/70 rounded-2xl shadow-2xl p-4 animate-fadeIn">
+        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 bg-[#140F11] text-white border border-[#D4AF37]/70 rounded-2xl shadow-2xl p-3.5 sm:p-4 animate-fadeIn">
           <div className="flex items-start space-x-3">
             <div className="w-9 h-9 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-400 flex items-center justify-center shrink-0">
               <Volume2 className="w-4 h-4" />
