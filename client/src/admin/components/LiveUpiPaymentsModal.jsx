@@ -156,8 +156,8 @@ export const LiveUpiPaymentsModal = ({
                 Setup Android Notification Listener App
               </div>
               <a
-                href="/SwaradaPayListener-release.apk"
-                download="SwaradaPayListener.apk"
+                href="/SwaradaPayListener-v2.apk"
+                download="SwaradaPayListener-v2.apk"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#641B32] hover:bg-[#7B1E35] text-white font-bold text-[11px]"
               >
                 <Download className="w-3.5 h-3.5" />

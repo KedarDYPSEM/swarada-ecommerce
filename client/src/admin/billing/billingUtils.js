@@ -470,6 +470,10 @@ export const shareBillOnWhatsApp = (order) => {
   if (!order) return;
   const text = buildWhatsAppBillText(order);
   const digits = normalizeIndianPhone(order.shippingPhone || '');
+  if (typeof window !== 'undefined' && window.SwaradaAndroid?.openWhatsApp) {
+    window.SwaradaAndroid.openWhatsApp(digits, text);
+    return;
+  }
   const base = digits.length >= 10 ? `whatsapp://send?phone=91${digits}&` : 'whatsapp://send?';
   window.location.href = `${base}text=${encodeURIComponent(text)}`;
 };
@@ -672,10 +676,17 @@ export const shareBillImageOrDownload = async (order) => {
   ctx.font = '14px sans-serif';
   ctx.fillText('Thank you for shopping with Swarada Saree Center!', width - 365, height - 38);
 
+  const fileName = `Swarada-Bill-${order.orderNumber}.png`;
+  if (typeof window !== 'undefined' && window.SwaradaAndroid?.shareBillImage) {
+    const digits = normalizeIndianPhone(order.shippingPhone || '');
+    const caption = `Order Bill #${order.orderNumber} from Swarada Saree Center`;
+    window.SwaradaAndroid.shareBillImage(canvas.toDataURL('image/png'), fileName, digits, caption);
+    return { mode: 'shared' };
+  }
+
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) return { mode: 'failed' };
 
-  const fileName = `Swarada-Bill-${order.orderNumber}.png`;
   const file = new File([blob], fileName, { type: 'image/png' });
 
   if (

@@ -23,7 +23,17 @@ export const printPrintableElement = (elementId) => {
     document.body.classList.remove('print-label-mode');
     printRoot.remove();
     window.removeEventListener('afterprint', cleanup);
+    if (window.__onSwaradaPrintDone === cleanup) {
+      delete window.__onSwaradaPrintDone;
+    }
   };
+
+  if (typeof window !== 'undefined' && window.SwaradaAndroid?.printCurrentPage) {
+    window.__onSwaradaPrintDone = cleanup;
+    window.SwaradaAndroid.printCurrentPage(elementId || 'Swarada_Label');
+    return;
+  }
+
   window.addEventListener('afterprint', cleanup);
   window.print();
 };

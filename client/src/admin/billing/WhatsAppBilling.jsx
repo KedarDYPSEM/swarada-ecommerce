@@ -173,7 +173,53 @@ export const WhatsAppBilling = () => {
     loadInitialData();
     refreshUpiCount();
     const timer = setInterval(refreshUpiCount, 15000);
-    return () => clearInterval(timer);
+
+    window.__onSwaradaAndroidContact = (c) => {
+      if (!c) return;
+      const name = String(c.name || '').trim();
+      const phone = normalizeIndianPhone(c.phone || '');
+      if (phone.length >= 10) {
+        setShippingName(name || phone);
+        setShippingPhone(phone);
+        setContactQuery(`${name || phone} (${phone})`);
+        setSelectedContact({ name: name || phone, phone });
+        setContactNotice({
+          type: 'success',
+          text: `Picked "${name || phone}" (${phone}) from phone contacts.`,
+        });
+        adminService.saveBillingContact({ name: name || phone, phone }).then(() => {
+          adminService.getBillingContacts().then((r) => setContacts(r?.data || [])).catch(() => {});
+        }).catch(() => {});
+      }
+    };
+
+    window.__onSwaradaAndroidContactsBatch = async (jsonStr) => {
+      try {
+        const list = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+        if (!Array.isArray(list) || list.length === 0) {
+          setContactNotice({ type: 'warn', text: 'No contacts found on phone.' });
+          return;
+        }
+        const res = await adminService.importBillingContacts(list);
+        const refreshed = await adminService.getBillingContacts();
+        setContacts(refreshed?.data || []);
+        setContactNotice({
+          type: 'success',
+          text: `Synced ${res?.data?.added ?? list.length} new contacts (${res?.data?.total ?? list.length} total searchable by name)!`,
+        });
+      } catch (err) {
+        setContactNotice({
+          type: 'warn',
+          text: 'Failed to sync phone contacts: ' + (err?.message || 'Error'),
+        });
+      }
+    };
+
+    return () => {
+      clearInterval(timer);
+      delete window.__onSwaradaAndroidContact;
+      delete window.__onSwaradaAndroidContactsBatch;
+    };
   }, []);
 
   useEffect(() => {
@@ -247,13 +293,22 @@ export const WhatsAppBilling = () => {
     setShippingPincode(addr.shippingPincode || '');
   };
 
-  // Native Android Chrome Contact Picker API (supports 1 or bulk selection)
+  // Native Android App Bridge OR Browser Contact Picker API
+  const isAndroidBridge =
+    typeof window !== 'undefined' && Boolean(window.SwaradaAndroid?.isAndroidApp?.());
+
   const hasNativeContactPicker =
-    typeof navigator !== 'undefined' &&
-    'contacts' in navigator &&
-    typeof navigator.contacts?.select === 'function';
+    isAndroidBridge ||
+    (typeof navigator !== 'undefined' &&
+      'contacts' in navigator &&
+      typeof navigator.contacts?.select === 'function');
 
   const handlePickNativePhoneContact = async () => {
+    if (isAndroidBridge && window.SwaradaAndroid?.pickPhoneContact) {
+      window.SwaradaAndroid.pickPhoneContact();
+      return;
+    }
+
     if (!hasNativeContactPicker) {
       const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
       setContactNotice({
@@ -619,6 +674,10 @@ export const WhatsAppBilling = () => {
   const whatsAppWebUrl = buildWhatsAppWebUrl(activePhoneForChat);
 
   const openWhatsAppApp = (phoneToOpen = activePhoneForChat) => {
+    if (isAndroidBridge && window.SwaradaAndroid?.openWhatsApp) {
+      window.SwaradaAndroid.openWhatsApp(phoneToOpen || '', '');
+      return;
+    }
     const appUri = buildWhatsAppAppUrl(phoneToOpen);
     window.location.href = appUri;
   };
@@ -706,6 +765,17 @@ export const WhatsAppBilling = () => {
                   <Smartphone className="w-3.5 h-3.5 text-[#C5A05A]" />
                   <span>Pick Phone Contact</span>
                 </button>
+
+                {isAndroidBridge && (
+                  <button
+                    type="button"
+                    onClick={() => window.SwaradaAndroid?.importAllPhoneContacts?.()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[#641B32] hover:bg-[#7B1E35] text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Sync Phone Contacts</span>
+                  </button>
+                )}
 
                 <input
                   ref={vcfInputRef}
