@@ -116,6 +116,59 @@ const writeSavedContacts = async (contacts) => {
   });
 };
 
+const findLatestAddressByPhone = async (cleanPhone) => {
+  if (!cleanPhone || cleanPhone.length < 10) return null;
+  const ord = await prisma.order.findFirst({
+    where: { shippingPhone: { endsWith: cleanPhone } },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      shippingName: true,
+      shippingPhone: true,
+      shippingAddressLine1: true,
+      shippingAddressLine2: true,
+      shippingLandmark: true,
+      shippingCity: true,
+      shippingState: true,
+      shippingPincode: true,
+    },
+  });
+  if (ord) {
+    return {
+      shippingName: ord.shippingName,
+      shippingPhone: cleanPhone,
+      shippingAddressLine1: ord.shippingAddressLine1,
+      shippingAddressLine2: ord.shippingAddressLine2 || '',
+      shippingLandmark: ord.shippingLandmark || '',
+      shippingCity: ord.shippingCity,
+      shippingState: ord.shippingState,
+      shippingPincode: ord.shippingPincode,
+    };
+  }
+
+  const user = await prisma.user.findFirst({
+    where: { phone: { endsWith: cleanPhone } },
+    select: {
+      profile: { select: { firstName: true, lastName: true } },
+      addresses: { take: 1, orderBy: { isDefault: 'desc' } },
+    },
+  });
+  const a = user?.addresses?.[0];
+  if (a) {
+    const fullName = [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ').trim();
+    return {
+      shippingName: a.fullName || fullName,
+      shippingPhone: cleanPhone,
+      shippingAddressLine1: a.addressLine1,
+      shippingAddressLine2: a.addressLine2 || '',
+      shippingLandmark: a.landmark || '',
+      shippingCity: a.city,
+      shippingState: a.state,
+      shippingPincode: a.pincode,
+    };
+  }
+  return null;
+};
+
 const upsertSavedContact = async ({ name, phone, lastAddress = null }) => {
   const cleanPhone = normalizePhone(phone);
   const cleanName = String(name || '').trim();
@@ -123,11 +176,16 @@ const upsertSavedContact = async ({ name, phone, lastAddress = null }) => {
 
   const existing = await readSavedContacts();
   const idx = existing.findIndex((c) => normalizePhone(c.phone) === cleanPhone);
+  let resolvedAddress = lastAddress || (idx >= 0 ? existing[idx].lastAddress : null);
+  if (!resolvedAddress) {
+    resolvedAddress = await findLatestAddressByPhone(cleanPhone);
+  }
+
   const entry = {
     id: idx >= 0 ? existing[idx].id : `c_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     name: cleanName || (idx >= 0 ? existing[idx].name : cleanPhone),
     phone: cleanPhone,
-    lastAddress: lastAddress || (idx >= 0 ? existing[idx].lastAddress : null),
+    lastAddress: resolvedAddress,
     updatedAt: new Date().toISOString(),
   };
 
@@ -221,26 +279,33 @@ const listContacts = async () => {
   for (const u of customers) {
     const clean = normalizePhone(u.phone || u.addresses?.[0]?.phone);
     if (!clean || clean.length < 10) continue;
-    if (byPhone.has(clean)) continue;
     const fullName = [u.profile?.firstName, u.profile?.lastName].filter(Boolean).join(' ').trim();
     const a = u.addresses?.[0];
+    const custAddr = a
+      ? {
+          shippingName: a.fullName || fullName,
+          shippingPhone: clean,
+          shippingAddressLine1: a.addressLine1,
+          shippingAddressLine2: a.addressLine2 || '',
+          shippingLandmark: a.landmark || '',
+          shippingCity: a.city,
+          shippingState: a.state,
+          shippingPincode: a.pincode,
+        }
+      : null;
+
+    if (byPhone.has(clean)) {
+      const cur = byPhone.get(clean);
+      if (!cur.lastAddress && custAddr) cur.lastAddress = custAddr;
+      continue;
+    }
+
     byPhone.set(clean, {
       id: `usr_${u.id}`,
       name: fullName || a?.fullName || clean,
       phone: clean,
       source: 'CUSTOMER',
-      lastAddress: a
-        ? {
-            shippingName: a.fullName || fullName,
-            shippingPhone: clean,
-            shippingAddressLine1: a.addressLine1,
-            shippingAddressLine2: a.addressLine2 || '',
-            shippingLandmark: a.landmark || '',
-            shippingCity: a.city,
-            shippingState: a.state,
-            shippingPincode: a.pincode,
-          }
-        : null,
+      lastAddress: custAddr,
       saved: false,
     });
   }

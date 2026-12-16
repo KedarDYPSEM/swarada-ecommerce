@@ -96,7 +96,13 @@ export const WhatsAppBilling = () => {
   const [saveContact, setSaveContact] = useState(true);
   const pincodeReqRef = useRef(0);
   const formTopRef = useRef(null);
+  const contactsRef = useRef([]);
   const [editingOrder, setEditingOrder] = useState(null);
+  const [savingCustomerOnly, setSavingCustomerOnly] = useState(false);
+
+  useEffect(() => {
+    contactsRef.current = contacts;
+  }, [contacts]);
 
   // Catalog Search & Line Items
   const [catalogProducts, setCatalogProducts] = useState([]);
@@ -182,22 +188,44 @@ export const WhatsAppBilling = () => {
     refreshUpiCount();
     const timer = setInterval(refreshUpiCount, 15000);
 
-    window.__onSwaradaAndroidContact = (c) => {
+    window.__onSwaradaAndroidContact = async (c) => {
       if (!c) return;
       const name = String(c.name || '').trim();
       const phone = normalizeIndianPhone(c.phone || '');
       if (phone.length >= 10) {
-        setShippingName(name || phone);
+        const localMatch = contactsRef.current.find((x) => normalizeIndianPhone(x.phone) === phone);
+        setShippingName(name || localMatch?.name || phone);
         setShippingPhone(phone);
-        setContactQuery(`${name || phone} (${phone})`);
-        setSelectedContact({ name: name || phone, phone });
-        setContactNotice({
-          type: 'success',
-          text: `Picked "${name || phone}" (${phone}) from phone contacts.`,
-        });
-        adminService.saveBillingContact({ name: name || phone, phone }).then(() => {
+        setContactQuery(`${name || localMatch?.name || phone} (${phone})`);
+        setSelectedContact(localMatch || { name: name || phone, phone });
+
+        if (localMatch?.lastAddress) {
+          applySavedAddress(localMatch.lastAddress);
+          setContactNotice({
+            type: 'success',
+            text: `Picked "${name || localMatch.name}" (${phone}) and loaded saved address.`,
+            hasSavedAddress: true,
+          });
+        } else {
+          setContactNotice({
+            type: 'success',
+            text: `Picked "${name || phone}" (${phone}) from phone contacts.`,
+          });
+        }
+
+        try {
+          const savedRes = await adminService.saveBillingContact({ name: name || phone, phone });
+          const savedEntry = savedRes?.data;
+          if (savedEntry?.lastAddress && !localMatch?.lastAddress) {
+            applySavedAddress(savedEntry.lastAddress);
+            setContactNotice({
+              type: 'success',
+              text: `Picked "${savedEntry.name || name || phone}" (${phone}) and fetched saved address.`,
+              hasSavedAddress: true,
+            });
+          }
           adminService.getBillingContacts().then((r) => setContacts(r?.data || [])).catch(() => {});
-        }).catch(() => {});
+        } catch {}
       }
     };
 
@@ -243,7 +271,7 @@ export const WhatsAppBilling = () => {
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
-  // Filtered Contacts by Name or Phone
+  // Filtered Contacts by Name, Phone, City, or Pincode
   const filteredContacts = useMemo(() => {
     const q = contactQuery.trim().toLowerCase();
     if (!q) return contacts.slice(0, 40);
@@ -251,7 +279,9 @@ export const WhatsAppBilling = () => {
       .filter(
         (c) =>
           (c.name || '').toLowerCase().includes(q) ||
-          (c.phone || '').includes(q.replace(/\D/g, '') || q)
+          (c.phone || '').includes(q.replace(/\D/g, '') || q) ||
+          (c.lastAddress?.shippingCity || '').toLowerCase().includes(q) ||
+          (c.lastAddress?.shippingPincode || '').includes(q)
       )
       .slice(0, 40);
   }, [contacts, contactQuery]);
@@ -272,19 +302,20 @@ export const WhatsAppBilling = () => {
   const handleSelectContact = (c) => {
     setSelectedContact(c);
     setContactQuery(`${c.name} (${c.phone})`);
-    setShippingName(c.name || '');
+    setShippingName(c.lastAddress?.shippingName || c.name || '');
     setShippingPhone(c.phone || '');
     setShowContactDropdown(false);
     if (c.lastAddress) {
+      applySavedAddress(c.lastAddress);
       setContactNotice({
-        type: 'info',
-        text: `Loaded ${c.name} (${c.phone}). Previous address available.`,
-        lastAddress: c.lastAddress,
+        type: 'success',
+        text: `Loaded saved details & address for ${c.name} (${c.phone}).`,
+        hasSavedAddress: true,
       });
     } else {
       setContactNotice({
         type: 'info',
-        text: `Selected ${c.name} (${c.phone}). Click "Open WhatsApp Chat" to get saree photo & address.`,
+        text: `Selected ${c.name} (${c.phone}). Enter or paste address below — it will be saved for next time.`,
       });
     }
   };
@@ -299,6 +330,52 @@ export const WhatsAppBilling = () => {
     setShippingPincode(addr.shippingPincode || '');
     if (addr.shippingPincode) {
       resolveDistrictAndStateByPincode(addr.shippingPincode, !addr.shippingCity);
+    }
+  };
+
+  const handleSaveCustomerOnly = async () => {
+    const cleanPhone = normalizeIndianPhone(shippingPhone);
+    if (!shippingName.trim() || cleanPhone.length < 10) {
+      setContactNotice({
+        type: 'warn',
+        text: 'Enter Customer Name and 10-digit Phone Number first to save.',
+      });
+      return;
+    }
+    setSavingCustomerOnly(true);
+    try {
+      const formatted = wrapAddressIntoLines(shippingAddress, 42).join('\n');
+      const { shippingAddressLine1, shippingAddressLine2 } = splitAddressForStorage(formatted);
+      const hasAddr = Boolean(shippingAddressLine1 || shippingCity.trim() || shippingPincode.trim());
+      await adminService.saveBillingContact({
+        name: shippingName.trim(),
+        phone: cleanPhone,
+        lastAddress: hasAddr
+          ? {
+              shippingName: shippingName.trim(),
+              shippingPhone: cleanPhone,
+              shippingAddressLine1,
+              shippingAddressLine2,
+              shippingLandmark: '',
+              shippingCity: shippingCity.trim(),
+              shippingState: shippingState.trim() || 'Maharashtra',
+              shippingPincode: String(shippingPincode || '').replace(/\D/g, '').slice(0, 6),
+            }
+          : null,
+      });
+      const refreshed = await adminService.getBillingContacts();
+      setContacts(refreshed?.data || []);
+      setContactNotice({
+        type: 'success',
+        text: `Saved "${shippingName.trim()}" (${cleanPhone})${hasAddr ? ' with address' : ''} for next time!`,
+      });
+    } catch (err) {
+      setContactNotice({
+        type: 'warn',
+        text: err.response?.data?.message || 'Failed to save customer details.',
+      });
+    } finally {
+      setSavingCustomerOnly(false);
     }
   };
 
@@ -361,22 +438,32 @@ export const WhatsAppBilling = () => {
       }
 
       const first = normalizedList[0];
-      setShippingName(first.name);
+      const existingMatch = contactsRef.current.find(
+        (x) => normalizeIndianPhone(x.phone) === first.phone
+      );
+      setShippingName(first.name || existingMatch?.name || first.phone);
       setShippingPhone(first.phone);
-      setContactQuery(`${first.name} (${first.phone})`);
-      setSelectedContact(first);
+      setContactQuery(`${first.name || existingMatch?.name || first.phone} (${first.phone})`);
+      setSelectedContact(existingMatch || first);
 
       if (normalizedList.length > 1) {
         await adminService.importBillingContacts(normalizedList).catch(() => {});
+        if (existingMatch?.lastAddress) {
+          applySavedAddress(existingMatch.lastAddress);
+        }
         setContactNotice({
           type: 'success',
-          text: `Imported ${normalizedList.length} phone contacts and selected "${first.name}" (${first.phone}).`,
+          text: `Imported ${normalizedList.length} phone contacts and selected "${first.name}" (${first.phone})${existingMatch?.lastAddress ? ' with saved address' : ''}.`,
+          hasSavedAddress: Boolean(existingMatch?.lastAddress),
         });
       } else {
-        await adminService.saveBillingContact(first).catch(() => {});
+        const savedRes = await adminService.saveBillingContact(first).catch(() => null);
+        const savedAddr = savedRes?.data?.lastAddress || existingMatch?.lastAddress;
+        if (savedAddr) applySavedAddress(savedAddr);
         setContactNotice({
           type: 'success',
-          text: `Picked "${first.name}" (${first.phone}) from phone contacts.`,
+          text: `Picked "${first.name}" (${first.phone})${savedAddr ? ' and loaded saved address' : ' from phone contacts'}.`,
+          hasSavedAddress: Boolean(savedAddr),
         });
       }
       adminService.getBillingContacts().then((r) => setContacts(r?.data || [])).catch(() => {});
@@ -988,15 +1075,30 @@ export const WhatsAppBilling = () => {
                         >
                           <div>
                             <div className="font-bold text-neutral-900">{c.name}</div>
-                            <div className="text-[11px] font-mono text-neutral-500">{c.phone}</div>
+                            <div className="text-[11px] font-mono text-neutral-500">
+                              {c.phone}
+                              {c.lastAddress?.shippingCity ? (
+                                <span className="font-sans text-neutral-600">
+                                  {' '}• {c.lastAddress.shippingCity}
+                                  {c.lastAddress.shippingPincode ? ` (${c.lastAddress.shippingPincode})` : ''}
+                                </span>
+                              ) : null}
+                            </div>
                           </div>
-                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600">
-                            {c.source === 'PHONE_CONTACT'
-                              ? 'Phone Contact'
-                              : c.source === 'ORDER_HISTORY'
-                              ? 'Past Order'
-                              : 'Customer'}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {c.lastAddress && (
+                              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                                Saved Address
+                              </span>
+                            )}
+                            <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600">
+                              {c.source === 'PHONE_CONTACT'
+                                ? 'Phone Contact'
+                                : c.source === 'ORDER_HISTORY'
+                                ? 'Past Order'
+                                : 'Customer'}
+                            </span>
+                          </div>
                         </button>
                       ))
                     )}
@@ -1033,13 +1135,21 @@ export const WhatsAppBilling = () => {
                 }`}
               >
                 <span>{contactNotice.text}</span>
-                {contactNotice.lastAddress && (
+                {contactNotice.hasSavedAddress && (
                   <button
                     type="button"
-                    onClick={() => applySavedAddress(contactNotice.lastAddress)}
-                    className="px-2.5 py-1 rounded bg-[#641B32] text-white text-[11px] font-semibold hover:bg-[#7B1E35] cursor-pointer"
+                    onClick={() => {
+                      setShippingAddress('');
+                      setShippingCity('');
+                      setShippingPincode('');
+                      setPincodeInfo(null);
+                      setContactNotice((prev) =>
+                        prev ? { ...prev, hasSavedAddress: false, text: 'Cleared loaded address — enter new address below.' } : prev
+                      );
+                    }}
+                    className="px-2 py-0.5 rounded border border-emerald-300 bg-white text-emerald-900 text-[10px] font-semibold hover:bg-emerald-100 cursor-pointer"
                   >
-                    Fill Last Used Address
+                    Use Different Address
                   </button>
                 )}
               </div>
@@ -1113,7 +1223,17 @@ export const WhatsAppBilling = () => {
                   onChange={(e) => setShippingPhone(e.target.value)}
                   onBlur={() => {
                     const norm = normalizeIndianPhone(shippingPhone);
-                    if (norm) setShippingPhone(norm);
+                    if (norm) {
+                      setShippingPhone(norm);
+                      if (norm.length === 10 && !shippingAddress.trim() && !editingOrder) {
+                        const match = contactsRef.current.find(
+                          (x) => normalizeIndianPhone(x.phone) === norm && x.lastAddress
+                        );
+                        if (match) {
+                          handleSelectContact(match);
+                        }
+                      }
+                    }
                   }}
                   placeholder="10-digit mobile or +91 ..."
                   className="w-full px-3 py-2 border border-neutral-300 rounded font-mono focus:outline-none focus:border-[#641B32]"
@@ -1213,15 +1333,26 @@ export const WhatsAppBilling = () => {
               </div>
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs text-neutral-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={saveContact}
-                onChange={(e) => setSaveContact(e.target.checked)}
-                className="accent-[#641B32]"
-              />
-              <span>Save this customer & address to Phone Contacts directory</span>
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs text-neutral-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={saveContact}
+                  onChange={(e) => setSaveContact(e.target.checked)}
+                  className="accent-[#641B32]"
+                />
+                <span>Save this customer & address for next time</span>
+              </label>
+              <button
+                type="button"
+                disabled={savingCustomerOnly}
+                onClick={handleSaveCustomerOnly}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#641B32]/40 bg-[#FAF7F2] hover:bg-[#641B32] hover:text-white text-[#641B32] text-[11px] font-semibold cursor-pointer transition-colors"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{savingCustomerOnly ? 'Saving...' : 'Save Customer & Address Now'}</span>
+              </button>
+            </div>
           </div>
 
           {/* 3. Ordered Products & WhatsApp Product Photos */}
