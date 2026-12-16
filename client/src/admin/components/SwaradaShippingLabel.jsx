@@ -42,27 +42,32 @@ export const SwaradaShippingLabel = ({ order, id = 'shipping-label-printable' })
   if (!order) return null;
   const { meta: waMeta } = parseWhatsAppMeta(order.adminNotes);
   const itemCount = order.items?.length || 0;
-  const thumbBoxClass = itemCount > 4 ? 'w-[52px]' : 'w-[68px]';
-  const thumbImgClass = itemCount > 4 ? 'w-[52px] h-[62px]' : 'w-[68px] h-[80px]';
+  const thumbWidth = itemCount > 4 ? '9.8cqw' : '13cqw';
+  const thumbHeight = itemCount > 4 ? '11.4cqw' : '15.2cqw';
+  const captionSize = itemCount > 4 ? '1.5cqw' : '1.7cqw';
 
   return (
     <div
       id={id}
-      className="relative bg-white text-black font-sans mx-auto w-full max-w-[540px] select-none overflow-hidden"
+      className="swarada-label-sheet relative bg-white text-black font-sans mx-auto w-full max-w-[540px] select-none overflow-hidden"
+      style={{ containerType: 'inline-size', aspectRatio: '682 / 1024' }}
     >
       {/* Exact User Shipping Label Template Image */}
       <img
         src="/shipping-label-template-v2.jpg"
         alt="Swarada Shipping Label Template"
-        className="w-full h-auto block"
+        className="w-full h-full object-fill block"
       />
 
       {/* Order Number printed directly below "Order No:" */}
       <div
-        className="absolute flex items-center justify-center text-center px-1 overflow-hidden"
-        style={{ top: '3.4%', left: '51.2%', width: '21.4%', height: '4.4%' }}
+        className="absolute flex items-center justify-center text-center overflow-hidden"
+        style={{ top: '3.4%', left: '51.2%', width: '21.4%', height: '4.4%', padding: '0 0.6cqw' }}
       >
-        <span className="font-mono text-[9.5px] sm:text-[11px] font-extrabold text-black leading-tight break-all">
+        <span
+          className="font-mono font-extrabold text-black leading-tight break-all"
+          style={{ fontSize: '2.05cqw' }}
+        >
           #{order.orderNumber}
         </span>
       </div>
@@ -70,30 +75,47 @@ export const SwaradaShippingLabel = ({ order, id = 'shipping-label-printable' })
       {/* Top-Right Box: COD Amount Badge if COD */}
       {order.paymentMethod === 'COD' && (
         <div
-          className="absolute flex items-center justify-center text-center p-1"
-          style={{ top: '0.8%', left: '73.4%', width: '25.6%', height: '13.4%' }}
+          className="absolute flex items-center justify-center text-center"
+          style={{ top: '0.8%', left: '73.4%', width: '25.6%', height: '13.4%', padding: '0.8cqw' }}
         >
-          <div className="border-2 border-[#DC2626] rounded px-2 py-1 text-[#DC2626] font-extrabold text-xs leading-tight bg-white">
+          <div
+            className="border-2 border-[#DC2626] rounded text-[#DC2626] font-extrabold leading-tight bg-white"
+            style={{ padding: '1cqw 1.8cqw', fontSize: '2.2cqw' }}
+          >
             <div>COD</div>
-            <div className="text-sm">₹{order.totalAmount}</div>
+            <div style={{ fontSize: '2.6cqw' }}>₹{order.totalAmount}</div>
           </div>
         </div>
       )}
 
       {/* Middle Blank Space: To Address + All Ordered Product Photos */}
       <div
-        className="absolute flex flex-col justify-between gap-2 overflow-hidden p-2 sm:p-3"
-        style={{ top: '15.2%', bottom: '39.0%', left: '2.4%', right: '2.4%' }}
+        className="absolute flex flex-col justify-between overflow-hidden"
+        style={{
+          top: '15.2%',
+          bottom: '39.0%',
+          left: '2.4%',
+          right: '2.4%',
+          padding: '2cqw 2.4cqw',
+          gap: '1.4cqw',
+        }}
       >
-        <div className="min-w-0 break-words space-y-0.5 text-[12px] sm:text-[13.5px] leading-snug text-black font-semibold">
-          <div className="font-bold text-[13px] sm:text-[14px]">To,</div>
-          <div className="font-extrabold text-[13px] sm:text-[14.5px] uppercase">{order.shippingName}</div>
+        <div
+          className="min-w-0 break-words text-black font-semibold leading-snug"
+          style={{ fontSize: '2.45cqw' }}
+        >
+          <div className="font-bold" style={{ fontSize: '2.65cqw' }}>To,</div>
+          <div className="font-extrabold uppercase" style={{ fontSize: '2.75cqw' }}>
+            {order.shippingName}
+          </div>
           <div>{order.shippingAddressLine1 || order.shippingAddress1}</div>
           {(order.shippingAddressLine2 || order.shippingAddress2) && (
             <div>{order.shippingAddressLine2 || order.shippingAddress2}</div>
           )}
           {order.shippingLandmark && (
-            <div className="text-[11px] sm:text-[12px] font-normal">Landmark: {order.shippingLandmark}</div>
+            <div className="font-normal" style={{ fontSize: '2.15cqw' }}>
+              Landmark: {order.shippingLandmark}
+            </div>
           )}
           <div className="font-extrabold">
             {order.shippingCity}, {order.shippingState} {order.shippingPincode}
@@ -102,16 +124,29 @@ export const SwaradaShippingLabel = ({ order, id = 'shipping-label-printable' })
         </div>
 
         {order.items && order.items.length > 0 && (
-          <div className="pt-1.5 border-t border-dashed border-neutral-300">
-            <div className="flex flex-wrap gap-2">
+          <div
+            className="border-t border-dashed border-neutral-300"
+            style={{ paddingTop: '1.4cqw' }}
+          >
+            <div className="flex flex-wrap" style={{ gap: '1.6cqw' }}>
               {order.items.map((item, idx) => {
                 const itemImg = resolveOrderItemImage(item, idx, waMeta);
                 return (
-                  <div key={item.id || idx} className={`${thumbBoxClass} text-center`}>
-                    <div className={`${thumbImgClass} border border-black rounded-[2px] overflow-hidden bg-neutral-100`}>
+                  <div
+                    key={item.id || idx}
+                    className="text-center"
+                    style={{ width: thumbWidth }}
+                  >
+                    <div
+                      className="border border-black rounded-[2px] overflow-hidden bg-neutral-100"
+                      style={{ width: thumbWidth, height: thumbHeight }}
+                    >
                       <img src={itemImg} alt={item.productName} className="w-full h-full object-cover" />
                     </div>
-                    <div className="mt-0.5 text-[8.5px] sm:text-[9px] font-bold leading-tight text-black line-clamp-2">
+                    <div
+                      className="font-bold leading-tight text-black line-clamp-2"
+                      style={{ marginTop: '0.5cqw', fontSize: captionSize }}
+                    >
                       {item.productName}
                       {item.variant?.variantValue ? ` (${item.variant.variantValue})` : ''} ×{item.quantity}
                     </div>

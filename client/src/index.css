@@ -225,6 +225,10 @@
   display: none;
 }
 
+@page swarada-label {
+  margin: 2mm;
+}
+
 @media print {
   * {
     -webkit-print-color-adjust: exact !important;
@@ -234,6 +238,7 @@
   body.print-label-mode {
     background: #ffffff !important;
     margin: 0 !important;
+    padding: 0 !important;
   }
 
   body.print-label-mode #root {
@@ -242,19 +247,30 @@
 
   body.print-label-mode #swarada-print-root {
     display: block !important;
-    padding: 12px !important;
+    page: swarada-label;
+    padding: 0 !important;
+    margin: 0 !important;
     background: #ffffff !important;
+    width: 100% !important;
+  }
+
+  body.print-label-mode .swarada-label-sheet {
+    width: min(100vw, 63vh) !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
   }
 
   .batch-label-page {
+    page-break-inside: avoid;
+    break-inside: avoid;
     page-break-after: always;
     break-after: page;
-    margin-bottom: 16px;
+    margin: 0 !important;
+    padding: 0 !important;
   }
 
   .batch-label-page:last-child {
     page-break-after: auto;
     break-after: auto;
-    margin-bottom: 0;
   }
 }
