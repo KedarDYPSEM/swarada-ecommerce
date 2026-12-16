@@ -166,17 +166,42 @@ export const parseIndianAddressBlock = (rawText = '') => {
     result.shippingPincode = pinMatch[1];
   }
 
-  // 3. Extract state
+  // 3. Extract state (explicit state name -> pincode prefix -> safe abbreviation fallback)
+  let explicitStateFound = false;
   for (const st of INDIAN_STATES) {
     const stReg = new RegExp(`\\b${st.replace(/\s+/g, '\\s+')}\\b`, 'i');
     if (stReg.test(withoutPhones)) {
       result.shippingState = st === 'New Delhi' ? 'Delhi' : st;
+      explicitStateFound = true;
       break;
     }
   }
-  if (result.shippingState === 'Maharashtra') {
+  if (!explicitStateFound && result.shippingPincode) {
+    const pin2 = parseInt(result.shippingPincode.slice(0, 2), 10);
+    if (pin2 === 11) { result.shippingState = 'Delhi'; explicitStateFound = true; }
+    else if (pin2 >= 12 && pin2 <= 13) { result.shippingState = 'Haryana'; explicitStateFound = true; }
+    else if (pin2 >= 14 && pin2 <= 16) { result.shippingState = 'Punjab'; explicitStateFound = true; }
+    else if (pin2 === 17) { result.shippingState = 'Himachal Pradesh'; explicitStateFound = true; }
+    else if (pin2 >= 18 && pin2 <= 19) { result.shippingState = 'Jammu and Kashmir'; explicitStateFound = true; }
+    else if (pin2 >= 20 && pin2 <= 28) { result.shippingState = 'Uttar Pradesh'; explicitStateFound = true; }
+    else if (pin2 >= 30 && pin2 <= 34) { result.shippingState = 'Rajasthan'; explicitStateFound = true; }
+    else if (pin2 >= 36 && pin2 <= 39) { result.shippingState = 'Gujarat'; explicitStateFound = true; }
+    else if (pin2 >= 40 && pin2 <= 44) { result.shippingState = 'Maharashtra'; explicitStateFound = true; }
+    else if (pin2 >= 45 && pin2 <= 48) { result.shippingState = 'Madhya Pradesh'; explicitStateFound = true; }
+    else if (pin2 === 49) { result.shippingState = 'Chhattisgarh'; explicitStateFound = true; }
+    else if (pin2 >= 50 && pin2 <= 53) { result.shippingState = 'Telangana'; explicitStateFound = true; }
+    else if (pin2 >= 56 && pin2 <= 59) { result.shippingState = 'Karnataka'; explicitStateFound = true; }
+    else if (pin2 >= 60 && pin2 <= 64) { result.shippingState = 'Tamil Nadu'; explicitStateFound = true; }
+    else if (pin2 >= 67 && pin2 <= 69) { result.shippingState = 'Kerala'; explicitStateFound = true; }
+    else if (pin2 >= 70 && pin2 <= 74) { result.shippingState = 'West Bengal'; explicitStateFound = true; }
+    else if (pin2 >= 75 && pin2 <= 77) { result.shippingState = 'Odisha'; explicitStateFound = true; }
+    else if (pin2 === 78) { result.shippingState = 'Assam'; explicitStateFound = true; }
+    else if (pin2 >= 80 && pin2 <= 85) { result.shippingState = 'Bihar'; explicitStateFound = true; }
+  }
+  if (!explicitStateFound) {
+    const cleanedForAbbr = withoutPhones.replace(/\b(?:near|opp|beside)?\s*HP\s*(?:petrol|pump|gas|agency|oil)\b/gi, ' ');
     for (const [abbr, full] of Object.entries(STATE_ABBR)) {
-      if (new RegExp(`\\b${abbr}\\b`).test(withoutPhones)) {
+      if (new RegExp(`\\b${abbr}\\b`).test(cleanedForAbbr)) {
         result.shippingState = full;
         break;
       }
@@ -480,7 +505,7 @@ export const shareBillImageOrDownload = async (order) => {
       img.crossOrigin = 'anonymous';
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
-      img.src = '/shipping-label-logo.png';
+      img.src = '/shipping-label-logo-v2.png';
     });
 
   const logoImg = await loadLogo();

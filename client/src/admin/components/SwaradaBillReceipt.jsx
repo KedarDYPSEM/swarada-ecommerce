@@ -20,7 +20,7 @@ export const SwaradaBillReceipt = ({ order, id = 'bill-receipt-printable' }) => 
         <div className="flex items-center gap-3">
           <div className="bg-[#C40B14] px-1.5 py-1 rounded overflow-hidden shrink-0">
             <img
-              src="/shipping-label-logo.png"
+              src="/shipping-label-logo-v2.png"
               alt="Swarada Saree Center"
               className="h-14 w-auto object-contain"
             />
