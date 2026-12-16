@@ -11,10 +11,14 @@ import {
   XCircle,
   AlertCircle,
   ExternalLink,
+  Printer,
+  Trash2,
+  Calendar,
 } from 'lucide-react';
 import { formatPrice } from '../../lib/utils';
 import { Button } from '../../components/ui/Button';
 import adminService from '../../services/adminService';
+import BatchLabelPrintModal from '../components/BatchLabelPrintModal';
 
 const STATUS_TABS = [
   { label: 'All Orders', value: '' },
@@ -33,6 +37,10 @@ export const OrderList = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState(searchParams.get('search') || '');
   const activeStatus = searchParams.get('status') || '';
+  const activeDateFilter = searchParams.get('dateFilter') || '';
+  const activeDate = searchParams.get('date') || '';
+  const [selectedOrderIds, setSelectedOrderIds] = useState([]);
+  const [batchOrders, setBatchOrders] = useState([]);
 
   const fetchOrders = async () => {
     setLoading(true);
@@ -40,21 +48,53 @@ export const OrderList = () => {
       const page = searchParams.get('page') || 1;
       const params = {
         page,
-        limit: 15,
+        limit: activeDateFilter || activeDate ? 200 : 15,
         status: searchParams.get('status') || undefined,
         search: searchParams.get('search') || undefined,
         paymentMethod: searchParams.get('paymentMethod') || undefined,
+        dateFilter: activeDateFilter || undefined,
+        date: activeDate || undefined,
       };
 
       const res = await adminService.getOrders(params);
       if (res && res.data) {
         setOrders(res.data);
         setPagination(res.pagination);
+        setSelectedOrderIds([]);
       }
     } catch (err) {
       console.error('Failed to load orders:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDateFilterClick = (filterVal, specificDate = '') => {
+    const newParams = new URLSearchParams(searchParams);
+    if (filterVal === 'today' || filterVal === 'yesterday') {
+      newParams.set('dateFilter', filterVal);
+      newParams.delete('date');
+    } else if (filterVal === 'custom' && specificDate) {
+      newParams.set('date', specificDate);
+      newParams.delete('dateFilter');
+    } else {
+      newParams.delete('dateFilter');
+      newParams.delete('date');
+    }
+    newParams.set('page', '1');
+    setSearchParams(newParams);
+  };
+
+  const handleDeleteOrder = async (order) => {
+    if (!window.confirm(`Delete order #${order.orderNumber}? This permanently removes the order record.`)) {
+      return;
+    }
+    try {
+      await adminService.deleteOrder(order.id);
+      setOrders((prev) => prev.filter((o) => o.id !== order.id));
+      setSelectedOrderIds((prev) => prev.filter((id) => id !== order.id));
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to delete order');
     }
   };
 
@@ -132,22 +172,78 @@ export const OrderList = () => {
         ))}
       </div>
 
-      {/* Search and Options */}
-      <form onSubmit={handleSearchSubmit} className="flex gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search by Order ID (SW-2026-...), Customer Name, Phone, or Email..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-white border border-neutral-200 rounded text-xs focus:outline-none focus:border-[#641B32]"
-          />
+      {/* Search and Date Batch Filters */}
+      <div className="space-y-3">
+        <form onSubmit={handleSearchSubmit} className="flex gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search by Order ID (SW-2026-...), Customer Name, Phone, or Email..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-white border border-neutral-200 rounded text-xs focus:outline-none focus:border-[#641B32]"
+            />
+          </div>
+          <Button type="submit" variant="primary" size="sm" className="bg-[#641B32] hover:bg-[#7B1E35]">
+            Search
+          </Button>
+        </form>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-lg border border-neutral-200 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: '', label: 'All Dates' },
+              { id: 'today', label: 'Today' },
+              { id: 'yesterday', label: 'Yesterday' },
+            ].map((df) => (
+              <button
+                key={df.id || 'all'}
+                type="button"
+                onClick={() => handleDateFilterClick(df.id)}
+                className={`px-3 py-1.5 rounded font-semibold cursor-pointer ${
+                  (df.id === '' && !activeDateFilter && !activeDate) || activeDateFilter === df.id
+                    ? 'bg-[#641B32] text-white'
+                    : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                }`}
+              >
+                {df.label}
+              </button>
+            ))}
+
+            <div className="inline-flex items-center gap-1.5 bg-neutral-100 px-2.5 py-1 rounded">
+              <Calendar className="w-3.5 h-3.5 text-[#641B32]" />
+              <input
+                type="date"
+                value={activeDate}
+                onChange={(e) => handleDateFilterClick(e.target.value ? 'custom' : '', e.target.value)}
+                className="bg-transparent text-xs font-medium text-neutral-800 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {orders.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const chosen =
+                  selectedOrderIds.length > 0
+                    ? orders.filter((o) => selectedOrderIds.includes(o.id))
+                    : orders;
+                if (chosen.length > 0) setBatchOrders(chosen);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-neutral-900 hover:bg-black text-white text-xs font-bold cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 text-[#C5A05A]" />
+              <span>
+                {selectedOrderIds.length > 0
+                  ? `Batch Print Selected (${selectedOrderIds.length})`
+                  : `Batch Print Listed (${orders.length})`}
+              </span>
+            </button>
+          )}
         </div>
-        <Button type="submit" variant="primary" size="sm" className="bg-[#641B32] hover:bg-[#7B1E35]">
-          Search
-        </Button>
-      </form>
+      </div>
 
       {/* Orders Table */}
       <div className="bg-white rounded-lg border border-neutral-200 shadow-sm overflow-hidden">
@@ -155,6 +251,18 @@ export const OrderList = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-neutral-50 text-neutral-500 uppercase tracking-wider font-semibold border-b border-neutral-200">
               <tr>
+                <th className="px-3 py-3.5 w-8">
+                  <input
+                    type="checkbox"
+                    checked={orders.length > 0 && selectedOrderIds.length === orders.length}
+                    onChange={(e) => {
+                      if (e.target.checked) setSelectedOrderIds(orders.map((o) => o.id));
+                      else setSelectedOrderIds([]);
+                    }}
+                    className="accent-[#641B32] cursor-pointer"
+                    title="Select all listed orders for batch shipping label printing"
+                  />
+                </th>
                 <th className="px-4 py-3.5">Order ID & Date</th>
                 <th className="px-4 py-3.5">Customer & Destination</th>
                 <th className="px-4 py-3.5">Items Ordered</th>
@@ -168,13 +276,13 @@ export const OrderList = () => {
             <tbody className="divide-y divide-neutral-100">
               {loading ? (
                 <tr>
-                  <td colSpan="8" className="p-8 text-center text-neutral-400 animate-pulse">
+                  <td colSpan="9" className="p-8 text-center text-neutral-400 animate-pulse">
                     Loading orders...
                   </td>
                 </tr>
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="p-8 text-center text-neutral-500">
+                  <td colSpan="9" className="p-8 text-center text-neutral-500">
                     No orders match your filter criteria.
                   </td>
                 </tr>
@@ -190,6 +298,17 @@ export const OrderList = () => {
 
                   return (
                     <tr key={order.id} className="hover:bg-neutral-50/70 transition-colors">
+                      <td className="px-3 py-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedOrderIds.includes(order.id)}
+                          onChange={(e) => {
+                            if (e.target.checked) setSelectedOrderIds((prev) => [...prev, order.id]);
+                            else setSelectedOrderIds((prev) => prev.filter((id) => id !== order.id));
+                          }}
+                          className="accent-[#641B32] cursor-pointer"
+                        />
+                      </td>
                       <td className="px-4 py-3">
                         <div className="font-mono font-bold text-[#641B32]">
                           {order.orderNumber}
@@ -247,13 +366,23 @@ export const OrderList = () => {
                       </td>
 
                       <td className="px-4 py-3 text-right">
-                        <Link
-                          to={`/admin/orders/${order.id}`}
-                          className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded bg-[#641B32]/10 hover:bg-[#641B32]/20 text-[#641B32] font-semibold text-xs transition-colors"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Manage</span>
-                        </Link>
+                        <div className="inline-flex items-center gap-1.5">
+                          <Link
+                            to={`/admin/orders/${order.id}`}
+                            className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded bg-[#641B32]/10 hover:bg-[#641B32]/20 text-[#641B32] font-semibold text-xs transition-colors"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Manage</span>
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOrder(order)}
+                            className="inline-flex items-center p-1.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                            title="Delete Order"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -292,6 +421,10 @@ export const OrderList = () => {
           </div>
         )}
       </div>
+
+      {batchOrders.length > 0 && (
+        <BatchLabelPrintModal orders={batchOrders} onClose={() => setBatchOrders([])} />
+      )}
     </div>
   );
 };

@@ -22,7 +22,7 @@ const deleteContact = catchAsync(async (req, res) => {
 });
 
 const listWhatsAppOrders = catchAsync(async (req, res) => {
-  const orders = await adminBillingService.listWhatsAppOrders(req.query.limit);
+  const orders = await adminBillingService.listWhatsAppOrders(req.query);
   res.json({ success: true, data: orders });
 });
 

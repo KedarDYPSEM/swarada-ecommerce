@@ -245,4 +245,16 @@
     padding: 12px !important;
     background: #ffffff !important;
   }
+
+  .batch-label-page {
+    page-break-after: always;
+    break-after: page;
+    margin-bottom: 16px;
+  }
+
+  .batch-label-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+    margin-bottom: 0;
+  }
 }

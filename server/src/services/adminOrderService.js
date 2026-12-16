@@ -1,18 +1,42 @@
 const prisma = require('../config/database');
 const { AppError } = require('../middleware/errorHandler');
 
+const getIstDateString = (offsetDays = 0) => {
+  const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000);
+  return istNow.toISOString().slice(0, 10);
+};
+
+const resolveDateBounds = (query = {}) => {
+  let targetDay = null;
+  if (query.dateFilter === 'today') targetDay = getIstDateString(0);
+  else if (query.dateFilter === 'yesterday') targetDay = getIstDateString(-1);
+  else if (query.date && /^\d{4}-\d{2}-\d{2}$/.test(String(query.date).trim())) {
+    targetDay = String(query.date).trim();
+  }
+  if (!targetDay) return null;
+  return {
+    gte: new Date(`${targetDay}T00:00:00+05:30`),
+    lte: new Date(`${targetDay}T23:59:59.999+05:30`),
+  };
+};
+
 /**
- * List orders for Admin with status filtering and search
+ * List orders for Admin with status filtering, date filtering and search
  */
 const listOrders = async (query = {}) => {
   const page = Math.max(1, parseInt(query.page, 10) || 1);
-  const limit = Math.min(100, Math.max(1, parseInt(query.limit, 10) || 15));
+  const limit = Math.min(200, Math.max(1, parseInt(query.limit, 10) || 15));
   const skip = (page - 1) * limit;
 
   const where = {};
 
   if (query.status) {
     where.status = query.status;
+  }
+
+  const createdRange = resolveDateBounds(query);
+  if (createdRange) {
+    where.createdAt = createdRange;
   }
 
   if (query.search) {
@@ -36,8 +60,14 @@ const listOrders = async (query = {}) => {
       take: limit,
       orderBy: { createdAt: 'desc' },
       include: {
-        items: true,
+        items: {
+          include: {
+            product: { include: { images: true, variants: true } },
+            variant: true,
+          },
+        },
         shipment: true,
+        payments: true,
         user: {
           select: {
             id: true,
@@ -224,6 +254,73 @@ const cancelOrder = async (id, reason) => {
   });
 };
 
+/**
+ * Permanently delete an order (admin only)
+ */
+const deleteOrderByAdmin = async (id, adminUserId = null) => {
+  const orderId = parseInt(id, 10);
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: { items: true },
+  });
+
+  if (!order) {
+    throw new AppError('Order not found.', 404);
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const shouldRestoreStock =
+      order.status !== 'CANCELLED' &&
+      order.status !== 'REFUNDED' &&
+      order.status !== 'PENDING_PAYMENT';
+
+    if (shouldRestoreStock) {
+      for (const item of order.items) {
+        if (item.productSku === 'WA-CUSTOM') continue;
+
+        if (item.variantId) {
+          await tx.productVariant
+            .update({
+              where: { id: item.variantId },
+              data: { stockQuantity: { increment: item.quantity } },
+            })
+            .catch(() => {});
+        }
+
+        const updatedProd = await tx.product
+          .update({
+            where: { id: item.productId },
+            data: { stockQuantity: { increment: item.quantity } },
+          })
+          .catch(() => null);
+
+        if (updatedProd) {
+          await tx.inventory.updateMany({
+            where: { productId: item.productId },
+            data: { quantity: { increment: item.quantity } },
+          });
+          await tx.inventoryMovement.create({
+            data: {
+              productId: item.productId,
+              variantId: item.variantId,
+              movementType: 'RETURN',
+              quantity: item.quantity,
+              balanceAfter: updatedProd.stockQuantity,
+              referenceType: 'ORDER_DELETE',
+              createdById: adminUserId,
+              notes: `Order #${order.orderNumber} deleted by admin`,
+            },
+          });
+        }
+      }
+    }
+
+    await tx.order.delete({ where: { id: orderId } });
+  });
+
+  return { deletedId: orderId, orderNumber: order.orderNumber };
+};
+
 module.exports = {
   listOrders,
   getOrderDetails,
@@ -233,4 +330,5 @@ module.exports = {
   updateShipmentTracking: updateTracking,
   cancelOrder,
   cancelOrderByAdmin: cancelOrder,
+  deleteOrderByAdmin,
 };

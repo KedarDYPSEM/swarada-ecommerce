@@ -16,11 +16,18 @@ import {
   Calendar,
   AlertTriangle,
   FileText,
+  Share2,
+  Trash2,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { formatPrice } from '../../lib/utils';
 import { Button } from '../../components/ui/Button';
 import adminService from '../../services/adminService';
-import { parseWhatsAppMeta } from '../billing/billingUtils';
+import {
+  parseWhatsAppMeta,
+  shareBillOnWhatsApp,
+  shareBillImageOrDownload,
+} from '../billing/billingUtils';
 import SwaradaShippingLabel, {
   printPrintableElement,
   resolveOrderItemImage,
@@ -142,6 +149,20 @@ export const OrderDetail = () => {
     }
   };
 
+  const handleDeleteOrder = async () => {
+    if (!window.confirm(`Permanently delete order #${order?.orderNumber}? This action cannot be undone.`)) {
+      return;
+    }
+    setActionLoading(true);
+    try {
+      await adminService.deleteOrder(id);
+      navigate('/admin/orders');
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to delete order');
+      setActionLoading(false);
+    }
+  };
+
   const handlePrintLabel = () => {
     printPrintableElement(
       printMode === 'bill' ? 'order-bill-printable' : 'shipping-label-printable'
@@ -212,11 +233,20 @@ export const OrderDetail = () => {
             <button
               onClick={handleCancelOrder}
               disabled={actionLoading}
-              className="px-3 py-2 border border-rose-200 rounded text-xs font-medium text-rose-700 hover:bg-rose-50"
+              className="px-3 py-2 border border-rose-200 rounded text-xs font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
             >
               Cancel Order
             </button>
           )}
+
+          <button
+            onClick={handleDeleteOrder}
+            disabled={actionLoading}
+            className="inline-flex items-center space-x-1 px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded text-xs font-semibold cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete</span>
+          </button>
         </div>
       </div>
 
@@ -536,7 +566,23 @@ export const OrderDetail = () => {
                   <span>Bill / Receipt</span>
                 </button>
               </div>
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => shareBillOnWhatsApp(order)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-[#25D366] hover:bg-[#1EB956] text-white rounded text-xs font-bold cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>Share Bill</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => shareBillImageOrDownload(order)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 rounded text-xs font-semibold cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4 text-[#641B32]" />
+                  <span>Bill PNG</span>
+                </button>
                 <button
                   onClick={handlePrintLabel}
                   className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-[#641B32] text-white hover:bg-[#7B1E35] rounded text-xs font-semibold cursor-pointer"

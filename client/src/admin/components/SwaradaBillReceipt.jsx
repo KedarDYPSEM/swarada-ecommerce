@@ -18,11 +18,11 @@ export const SwaradaBillReceipt = ({ order, id = 'bill-receipt-printable' }) => 
       {/* Header */}
       <div className="flex items-start justify-between border-b-2 border-black pb-3 gap-4">
         <div className="flex items-center gap-3">
-          <div className="bg-black px-2.5 py-1.5 rounded">
+          <div className="bg-[#C40B14] px-1.5 py-1 rounded overflow-hidden shrink-0">
             <img
               src="/shipping-label-logo.png"
               alt="Swarada Saree Center"
-              className="h-12 w-auto object-contain"
+              className="h-14 w-auto object-contain"
             />
           </div>
           <div>

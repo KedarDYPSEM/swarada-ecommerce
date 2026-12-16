@@ -39,6 +39,7 @@ router.get('/orders/:id', adminOrder.getOrderById);
 router.put('/orders/:id/status', adminOrder.updateOrderStatus);
 router.put('/orders/:id/shipment', adminOrder.updateShipmentTracking);
 router.post('/orders/:id/cancel', adminOrder.cancelOrder);
+router.delete('/orders/:id', adminOrder.deleteOrder);
 
 // Customers
 router.get('/customers', adminCustomer.listCustomers);

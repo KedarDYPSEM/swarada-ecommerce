@@ -56,10 +56,20 @@ const cancelOrder = catchAsync(async (req, res) => {
   });
 });
 
+const deleteOrder = catchAsync(async (req, res) => {
+  const result = await adminOrderService.deleteOrderByAdmin(req.params.id, req.user?.id);
+  res.json({
+    success: true,
+    message: `Order #${result.orderNumber} deleted successfully`,
+    data: result,
+  });
+});
+
 module.exports = {
   listOrders,
   getOrderById,
   updateOrderStatus,
   updateShipmentTracking,
   cancelOrder,
+  deleteOrder,
 };

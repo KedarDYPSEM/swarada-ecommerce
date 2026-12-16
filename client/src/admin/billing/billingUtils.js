@@ -382,3 +382,303 @@ export const parseContactsFile = (text = '', fileName = '') => {
 
   return contacts;
 };
+
+/**
+ * Format WhatsApp bill text message for direct sharing to customer chat
+ */
+export const buildWhatsAppBillText = (order) => {
+  if (!order) return '';
+  const { meta: waMeta } = parseWhatsAppMeta(order.adminNotes);
+  const paymentChannel = waMeta?.paymentChannel || order.paymentMethod || 'Prepaid';
+  const dateStr = new Date(order.createdAt).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  const itemLines = (order.items || [])
+    .map(
+      (it, idx) =>
+        `${idx + 1}. ${it.productName} x${it.quantity} - ₹${Number(it.total || 0).toLocaleString('en-IN')}`
+    )
+    .join('\n');
+
+  const lines = [
+    `*SWARADA SAREE CENTER - ORDER BILL*`,
+    `Order No: *#${order.orderNumber}*`,
+    `Date: ${dateStr}`,
+    ``,
+    `*Customer:* ${order.shippingName}`,
+    `*Mobile:* ${order.shippingPhone}`,
+    `*Address:* ${[
+      order.shippingAddressLine1 || order.shippingAddress1,
+      order.shippingAddressLine2 || order.shippingAddress2,
+      order.shippingLandmark ? `Near ${order.shippingLandmark}` : '',
+      `${order.shippingCity}, ${order.shippingState} - ${order.shippingPincode}`,
+    ]
+      .filter(Boolean)
+      .join(', ')}`,
+    ``,
+    `*Items Ordered:*`,
+    itemLines,
+    ``,
+    `Subtotal: ₹${Number(order.subtotal || 0).toLocaleString('en-IN')}`,
+    ...(Number(order.discountAmount) > 0
+      ? [`Discount: -₹${Number(order.discountAmount).toLocaleString('en-IN')}`]
+      : []),
+    `Shipping: ${Number(order.shippingAmount) === 0 ? 'FREE' : `₹${Number(order.shippingAmount).toLocaleString('en-IN')}`}`,
+    `*Grand Total: ₹${Number(order.totalAmount || 0).toLocaleString('en-IN')}*`,
+    `Payment: ${paymentChannel} (${order.paymentStatus})`,
+    ...(waMeta?.utrNumber ? [`Txn Ref: ${waMeta.utrNumber}`] : []),
+    ``,
+    `Thank you for shopping with Swarada Saree Center!`,
+    `Please make a video while opening the parcel.`,
+  ];
+
+  return lines.join('\n');
+};
+
+/**
+ * Open customer's WhatsApp app directly with formatted Bill text
+ */
+export const shareBillOnWhatsApp = (order) => {
+  if (!order) return;
+  const text = buildWhatsAppBillText(order);
+  const digits = normalizeIndianPhone(order.shippingPhone || '');
+  const base = digits.length >= 10 ? `whatsapp://send?phone=91${digits}&` : 'whatsapp://send?';
+  window.location.href = `${base}text=${encodeURIComponent(text)}`;
+};
+
+/**
+ * Render visual Bill PNG and invoke native Share Sheet (WhatsApp on iOS/Android) or download
+ */
+export const shareBillImageOrDownload = async (order) => {
+  if (!order) return { mode: 'none' };
+  const { meta: waMeta } = parseWhatsAppMeta(order.adminNotes);
+  const paymentChannel = waMeta?.paymentChannel || order.paymentMethod || 'Prepaid';
+  const items = order.items || [];
+
+  const width = 900;
+  const rowH = 54;
+  const height = Math.max(760, 480 + items.length * rowH);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  // White background & outer border
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = '#111111';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(12, 12, width - 24, height - 24);
+
+  // Load new red Swarada logo
+  const loadLogo = () =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = '/shipping-label-logo.png';
+    });
+
+  const logoImg = await loadLogo();
+  if (logoImg) {
+    ctx.fillStyle = '#C40B14';
+    ctx.fillRect(28, 28, 230, 92);
+    ctx.drawImage(logoImg, 32, 32, 222, 84);
+  }
+
+  // Store Header text
+  ctx.fillStyle = '#111111';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText('SWARADA SAREE CENTER', 276, 58);
+  ctx.font = '15px sans-serif';
+  ctx.fillStyle = '#444444';
+  ctx.fillText('6B, Durugade Complex, Postal Colony, Kolhapur 416013', 276, 84);
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText('Mobile: 9325585754, 9209509810', 276, 108);
+
+  // Order Bill Badge on Right
+  ctx.fillStyle = '#111111';
+  ctx.fillRect(width - 205, 28, 175, 32);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.fillText('ORDER BILL', width - 165, 50);
+
+  ctx.fillStyle = '#111111';
+  ctx.font = 'bold 19px monospace';
+  ctx.fillText(`#${order.orderNumber}`, width - 205, 84);
+  ctx.font = '14px sans-serif';
+  ctx.fillStyle = '#444444';
+  ctx.fillText(
+    `Date: ${new Date(order.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`,
+    width - 205,
+    108
+  );
+
+  // Divider
+  ctx.strokeStyle = '#111111';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(28, 138);
+  ctx.lineTo(width - 28, 138);
+  ctx.stroke();
+
+  // Customer & Payment box
+  ctx.fillStyle = '#FAF7F2';
+  ctx.fillRect(28, 154, width - 56, 128);
+  ctx.strokeStyle = '#DDDDDD';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(28, 154, width - 56, 128);
+
+  ctx.fillStyle = '#666666';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.fillText('BILLED TO:', 44, 178);
+  ctx.fillText('PAYMENT:', width - 310, 178);
+
+  ctx.fillStyle = '#111111';
+  ctx.font = 'bold 19px sans-serif';
+  ctx.fillText(String(order.shippingName || '').toUpperCase().slice(0, 34), 44, 204);
+  ctx.font = '15px sans-serif';
+  const addr1 = `${order.shippingAddressLine1 || ''} ${order.shippingAddressLine2 || ''}`.trim();
+  ctx.fillText(addr1.slice(0, 52), 44, 228);
+  ctx.font = 'bold 15px sans-serif';
+  ctx.fillText(`${order.shippingCity}, ${order.shippingState} - ${order.shippingPincode}`, 44, 250);
+  ctx.fillText(`Phone: ${order.shippingPhone}`, 44, 272);
+
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText(`${paymentChannel}`, width - 310, 204);
+  ctx.fillStyle = order.paymentStatus === 'PAID' ? '#047857' : '#B45309';
+  ctx.fillText(`Status: ${order.paymentStatus}`, width - 310, 228);
+  if (waMeta?.utrNumber) {
+    ctx.fillStyle = '#333333';
+    ctx.font = '14px monospace';
+    ctx.fillText(`Ref: ${waMeta.utrNumber}`, width - 310, 250);
+  }
+
+  // Table Header
+  let y = 304;
+  ctx.fillStyle = '#111111';
+  ctx.fillRect(28, y, width - 56, 36);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('#', 42, y + 23);
+  ctx.fillText('ITEM DESCRIPTION', 80, y + 23);
+  ctx.fillText('QTY', 580, y + 23);
+  ctx.fillText('RATE', 665, y + 23);
+  ctx.fillText('AMOUNT', 775, y + 23);
+
+  y += 36;
+  items.forEach((it, idx) => {
+    ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#F9FAFB';
+    ctx.fillRect(28, y, width - 56, rowH);
+    ctx.strokeStyle = '#E5E7EB';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(28, y + rowH);
+    ctx.lineTo(width - 28, y + rowH);
+    ctx.stroke();
+
+    ctx.fillStyle = '#555555';
+    ctx.font = '15px monospace';
+    ctx.fillText(String(idx + 1), 42, y + 32);
+
+    ctx.fillStyle = '#111111';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(String(it.productName || '').slice(0, 42), 80, y + 26);
+    ctx.fillStyle = '#666666';
+    ctx.font = '12px monospace';
+    ctx.fillText(`SKU: ${it.sku || it.productSku || ''}`, 80, y + 44);
+
+    ctx.fillStyle = '#111111';
+    ctx.font = '16px sans-serif';
+    ctx.fillText(String(it.quantity), 588, y + 32);
+    ctx.fillText(`₹${Number(it.unitPrice || 0).toLocaleString('en-IN')}`, 665, y + 32);
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(`₹${Number(it.total || 0).toLocaleString('en-IN')}`, 775, y + 32);
+
+    y += rowH;
+  });
+
+  // Totals Box
+  y += 24;
+  ctx.fillStyle = '#444444';
+  ctx.font = '16px sans-serif';
+  ctx.fillText('Subtotal:', 590, y);
+  ctx.fillText(`₹${Number(order.subtotal || 0).toLocaleString('en-IN')}`, 775, y);
+
+  if (Number(order.discountAmount) > 0) {
+    y += 26;
+    ctx.fillStyle = '#047857';
+    ctx.fillText('Discount:', 590, y);
+    ctx.fillText(`-₹${Number(order.discountAmount).toLocaleString('en-IN')}`, 775, y);
+  }
+
+  y += 26;
+  ctx.fillStyle = '#444444';
+  ctx.fillText('Shipping:', 590, y);
+  ctx.fillText(
+    Number(order.shippingAmount) === 0 ? 'FREE' : `₹${Number(order.shippingAmount).toLocaleString('en-IN')}`,
+    775,
+    y
+  );
+
+  y += 16;
+  ctx.strokeStyle = '#111111';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(580, y);
+  ctx.lineTo(width - 28, y);
+  ctx.stroke();
+
+  y += 32;
+  ctx.fillStyle = '#C40B14';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.fillText('Grand Total:', 580, y);
+  ctx.fillText(`₹${Number(order.totalAmount || 0).toLocaleString('en-IN')}`, 765, y);
+
+  // Footer
+  ctx.fillStyle = '#111111';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText('Please make a video while opening the parcel.', 28, height - 38);
+  ctx.fillStyle = '#666666';
+  ctx.font = '14px sans-serif';
+  ctx.fillText('Thank you for shopping with Swarada Saree Center!', width - 365, height - 38);
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) return { mode: 'failed' };
+
+  const fileName = `Swarada-Bill-${order.orderNumber}.png`;
+  const file = new File([blob], fileName, { type: 'image/png' });
+
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.canShare === 'function' &&
+    navigator.canShare({ files: [file] }) &&
+    typeof navigator.share === 'function'
+  ) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: `Swarada Bill #${order.orderNumber}`,
+        text: `Order Bill #${order.orderNumber} from Swarada Saree Center`,
+      });
+      return { mode: 'shared' };
+    } catch (err) {
+      if (err?.name === 'AbortError') return { mode: 'cancelled' };
+    }
+  }
+
+  // Fallback: Download PNG cleanly
+  const dlUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = dlUrl;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
+  return { mode: 'downloaded' };
+};

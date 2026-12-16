@@ -62,6 +62,10 @@ const adminService = {
     const res = await api.post(`/admin/orders/${id}/cancel`, data);
     return res.data;
   },
+  deleteOrder: async (id) => {
+    const res = await api.delete(`/admin/orders/${id}`);
+    return res.data;
+  },
 
   // Customers
   getCustomers: async (params = {}) => {
@@ -232,8 +236,12 @@ const adminService = {
     const res = await api.delete(`/admin/billing/contacts/${id}`);
     return res.data;
   },
-  getWhatsAppOrders: async (limit = 25) => {
-    const res = await api.get('/admin/billing/orders', { params: { limit } });
+  getWhatsAppOrders: async (paramsOrLimit = 50) => {
+    const params =
+      typeof paramsOrLimit === 'object' && paramsOrLimit !== null
+        ? paramsOrLimit
+        : { limit: paramsOrLimit };
+    const res = await api.get('/admin/billing/orders', { params });
     return res.data;
   },
   createWhatsAppOrder: async (orderData) => {

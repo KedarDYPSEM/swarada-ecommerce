@@ -20,6 +20,9 @@ import {
   X,
   Loader2,
   Sparkles,
+  Camera,
+  Share2,
+  Calendar,
 } from 'lucide-react';
 import adminService from '../../services/adminService';
 import { formatPrice, getProductCoverImage, DEFAULT_PRODUCT_IMAGE } from '../../lib/utils';
@@ -31,9 +34,12 @@ import {
   buildWhatsAppWebUrl,
   normalizeIndianPhone,
   parseWhatsAppMeta,
+  shareBillOnWhatsApp,
+  shareBillImageOrDownload,
 } from './billingUtils';
 import SwaradaShippingLabel, { printPrintableElement, resolveOrderItemImage } from '../components/SwaradaShippingLabel';
 import SwaradaBillReceipt from '../components/SwaradaBillReceipt';
+import BatchLabelPrintModal from '../components/BatchLabelPrintModal';
 
 const PAYMENT_CHANNELS = [
   'UPI / GPay / PhonePe',
@@ -100,14 +106,34 @@ export const WhatsAppBilling = () => {
   const [uploadingProof, setUploadingProof] = useState(false);
   const [notes, setNotes] = useState('');
   const proofInputRef = useRef(null);
+  const proofCameraRef = useRef(null);
 
-  // Submit & Created Order Preview / History
+  // Submit & Created Order Preview / History / Batch Print
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [recentOrders, setRecentOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [dateFilter, setDateFilter] = useState(''); // '' | 'today' | 'yesterday' | 'custom'
+  const [customDate, setCustomDate] = useState('');
+  const [selectedOrderIds, setSelectedOrderIds] = useState([]);
+  const [batchOrders, setBatchOrders] = useState([]);
   const [previewOrder, setPreviewOrder] = useState(null);
   const [previewTab, setPreviewTab] = useState('label'); // 'label' | 'bill'
+  const [sharingImage, setSharingImage] = useState(false);
+
+  const fetchRecentOrders = async (filter = dateFilter, dateVal = customDate) => {
+    setLoadingOrders(true);
+    try {
+      const params = { limit: 200 };
+      if (filter === 'today' || filter === 'yesterday') params.dateFilter = filter;
+      else if (filter === 'custom' && dateVal) params.date = dateVal;
+      const ordersRes = await adminService.getWhatsAppOrders(params).catch(() => ({ data: [] }));
+      setRecentOrders(ordersRes?.data || []);
+      setSelectedOrderIds([]);
+    } finally {
+      setLoadingOrders(false);
+    }
+  };
 
   const loadInitialData = async () => {
     setContactsLoading(true);
@@ -116,7 +142,7 @@ export const WhatsAppBilling = () => {
       const [contactsRes, productsRes, ordersRes] = await Promise.all([
         adminService.getBillingContacts().catch(() => ({ data: [] })),
         adminService.getProducts({ limit: 150 }).catch(() => ({ data: [] })),
-        adminService.getWhatsAppOrders(25).catch(() => ({ data: [] })),
+        adminService.getWhatsAppOrders({ limit: 200 }).catch(() => ({ data: [] })),
       ]);
       setContacts(contactsRes?.data || []);
       setCatalogProducts(productsRes?.data || []);
@@ -1042,9 +1068,9 @@ export const WhatsAppBilling = () => {
                   </div>
 
                   <div className="flex flex-col sm:flex-row gap-3">
-                    {/* Photo Upload & Paste Box */}
-                    <div className="sm:w-28 shrink-0 space-y-1.5">
-                      <label className="block w-full h-32 border-2 border-dashed border-neutral-300 hover:border-[#641B32] rounded bg-white overflow-hidden cursor-pointer relative group">
+                    {/* Photo Upload, Camera & Paste Box */}
+                    <div className="sm:w-32 shrink-0 space-y-1.5">
+                      <label className="block w-full h-28 border-2 border-dashed border-neutral-300 hover:border-[#641B32] rounded bg-white overflow-hidden cursor-pointer relative group">
                         <input
                           type="file"
                           accept="image/*"
@@ -1069,11 +1095,45 @@ export const WhatsAppBilling = () => {
                         ) : (
                           <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center text-neutral-500">
                             <ImageIcon className="w-5 h-5 mb-1 text-[#641B32]" />
-                            <span className="text-[10px] font-semibold">Upload / Paste Photo</span>
+                            <span className="text-[10px] font-semibold">Upload / Paste</span>
                             <span className="text-[9px] text-neutral-400">Ctrl+V supported</span>
                           </div>
                         )}
                       </label>
+
+                      {/* Camera Capture + Gallery Upload Buttons */}
+                      <div className="grid grid-cols-2 gap-1">
+                        <label className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded bg-neutral-900 hover:bg-black text-white text-[10px] font-semibold cursor-pointer">
+                          <Camera className="w-3 h-3 text-[#C5A05A]" />
+                          <span>Camera</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleItemPhotoUpload(item.key, f);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        <label className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-700 text-[10px] font-semibold cursor-pointer">
+                          <Upload className="w-3 h-3 text-[#641B32]" />
+                          <span>Upload</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleItemPhotoUpload(item.key, f);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+
                       {item.imageUrl && (
                         <button
                           type="button"
@@ -1251,6 +1311,18 @@ export const WhatsAppBilling = () => {
                   e.target.value = '';
                 }}
               />
+              <input
+                ref={proofCameraRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleProofUpload(f);
+                  e.target.value = '';
+                }}
+              />
 
               {paymentScreenshotUrl ? (
                 <div className="border border-emerald-300 bg-emerald-50/40 rounded p-2 flex items-center gap-3">
@@ -1264,37 +1336,57 @@ export const WhatsAppBilling = () => {
                       <CheckCircle2 className="w-4 h-4" />
                       <span>Payment screenshot attached</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => proofInputRef.current?.click()}
-                      className="text-[11px] underline text-[#641B32] cursor-pointer"
-                    >
-                      Change photo
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => proofInputRef.current?.click()}
+                        className="text-[11px] underline text-[#641B32] cursor-pointer"
+                      >
+                        Upload photo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => proofCameraRef.current?.click()}
+                        className="text-[11px] underline text-neutral-800 cursor-pointer"
+                      >
+                        Camera
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => proofInputRef.current?.click()}
-                  disabled={uploadingProof}
-                  className="w-full py-4 border-2 border-dashed border-neutral-300 hover:border-[#641B32] rounded bg-neutral-50 flex flex-col items-center justify-center text-xs text-neutral-600 cursor-pointer"
-                >
+                <div className="border-2 border-dashed border-neutral-300 rounded bg-neutral-50 p-3 space-y-2 text-center text-xs text-neutral-600">
                   {uploadingProof ? (
-                    <>
+                    <div className="py-2 flex flex-col items-center">
                       <Loader2 className="w-5 h-5 animate-spin text-[#641B32] mb-1" />
                       <span>Uploading transaction screenshot...</span>
-                    </>
+                    </div>
                   ) : (
                     <>
-                      <Upload className="w-5 h-5 text-[#641B32] mb-1" />
-                      <span className="font-semibold">Upload Payment Photo or Paste (Ctrl+V)</span>
-                      <span className="text-[10px] text-neutral-400 mt-0.5">
-                        Not mandatory — you can create bill & label without this
-                      </span>
+                      <div className="text-[11px] text-neutral-500">
+                        Not mandatory — upload, snap with camera, or paste (Ctrl+V)
+                      </div>
+                      <div className="flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => proofInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 text-[11px] font-semibold cursor-pointer"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-[#641B32]" />
+                          <span>Upload Photo</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => proofCameraRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-neutral-900 hover:bg-black text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          <Camera className="w-3.5 h-3.5 text-[#C5A05A]" />
+                          <span>Camera</span>
+                        </button>
+                      </div>
                     </>
                   )}
-                </button>
+                </div>
               )}
             </div>
           </div>
@@ -1385,39 +1477,134 @@ export const WhatsAppBilling = () => {
         </div>
       </form>
 
-      {/* Recent WhatsApp Orders History */}
+      {/* Recent WhatsApp Orders History + Batch Label Printing */}
       <div className="bg-white rounded-lg border border-neutral-200 shadow-xs overflow-hidden">
-        <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-bold text-[#292323]">
-              Recent WhatsApp Billing Orders ({recentOrders.length})
-            </h2>
-            <p className="text-[11px] text-neutral-500">
-              All created bills count under Total Orders & Pending Dispatch ("Orders to be Shipped").
-            </p>
+        <div className="px-5 py-4 border-b border-neutral-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[#292323]">
+                WhatsApp Billing Orders ({recentOrders.length})
+              </h2>
+              <p className="text-[11px] text-neutral-500">
+                Select Today, Yesterday, a specific Date, or check orders for batch shipping label printing.
+              </p>
+            </div>
+            <Link to="/admin/orders" className="text-xs font-semibold text-[#641B32] hover:underline">
+              View All Store Orders →
+            </Link>
           </div>
-          <Link to="/admin/orders" className="text-xs font-semibold text-[#641B32] hover:underline">
-            View All Orders →
-          </Link>
+
+          {/* Date Filter & Batch Print Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {[
+                { id: '', label: 'All Dates' },
+                { id: 'today', label: 'Today' },
+                { id: 'yesterday', label: 'Yesterday' },
+              ].map((df) => (
+                <button
+                  key={df.id || 'all'}
+                  type="button"
+                  onClick={() => {
+                    setDateFilter(df.id);
+                    fetchRecentOrders(df.id, customDate);
+                  }}
+                  className={`px-3 py-1.5 rounded font-semibold cursor-pointer ${
+                    dateFilter === df.id
+                      ? 'bg-[#641B32] text-white'
+                      : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                  }`}
+                >
+                  {df.label}
+                </button>
+              ))}
+
+              <div className="inline-flex items-center gap-1.5 bg-neutral-100 px-2.5 py-1 rounded">
+                <Calendar className="w-3.5 h-3.5 text-[#641B32]" />
+                <input
+                  type="date"
+                  value={customDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCustomDate(val);
+                    const nextFilter = val ? 'custom' : '';
+                    setDateFilter(nextFilter);
+                    fetchRecentOrders(nextFilter, val);
+                  }}
+                  className="bg-transparent text-xs font-medium text-neutral-800 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {recentOrders.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-700 cursor-pointer px-2 py-1 rounded border border-neutral-200 bg-neutral-50">
+                  <input
+                    type="checkbox"
+                    checked={
+                      recentOrders.length > 0 && selectedOrderIds.length === recentOrders.length
+                    }
+                    onChange={(e) => {
+                      if (e.target.checked) setSelectedOrderIds(recentOrders.map((o) => o.id));
+                      else setSelectedOrderIds([]);
+                    }}
+                    className="accent-[#641B32]"
+                  />
+                  <span>Select All</span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const chosen =
+                      selectedOrderIds.length > 0
+                        ? recentOrders.filter((o) => selectedOrderIds.includes(o.id))
+                        : recentOrders;
+                    if (chosen.length > 0) setBatchOrders(chosen);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-neutral-900 hover:bg-black text-white text-xs font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 text-[#C5A05A]" />
+                  <span>
+                    {selectedOrderIds.length > 0
+                      ? `Batch Print Selected (${selectedOrderIds.length})`
+                      : `Batch Print Listed (${recentOrders.length})`}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {loadingOrders ? (
           <div className="p-8 text-center text-xs text-neutral-500">Loading recent bills...</div>
         ) : recentOrders.length === 0 ? (
           <div className="p-8 text-center text-xs text-neutral-500">
-            No WhatsApp bills created yet. Create your first bill above!
+            No WhatsApp bills match this date filter.
           </div>
         ) : (
           <div className="divide-y divide-neutral-100">
             {recentOrders.map((ord) => {
               const { meta } = parseWhatsAppMeta(ord.adminNotes);
+              const isChecked = selectedOrderIds.includes(ord.id);
               return (
                 <div
                   key={ord.id}
-                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-neutral-50"
+                  className={`px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-neutral-50 ${
+                    isChecked ? 'bg-amber-50/50' : ''
+                  }`}
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex -space-x-2">
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={(e) => {
+                        if (e.target.checked) setSelectedOrderIds((prev) => [...prev, ord.id]);
+                        else setSelectedOrderIds((prev) => prev.filter((x) => x !== ord.id));
+                      }}
+                      className="w-4 h-4 accent-[#641B32] cursor-pointer shrink-0"
+                    />
+                    <div className="flex -space-x-2 shrink-0">
                       {(ord.items || []).slice(0, 3).map((it, idx) => (
                         <img
                           key={it.id || idx}
@@ -1428,13 +1615,16 @@ export const WhatsAppBilling = () => {
                       ))}
                     </div>
                     <div className="text-xs space-y-0.5">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono font-bold text-[#641B32]">#{ord.orderNumber}</span>
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
                           {ord.status}
                         </span>
                         <span className="text-[11px] text-neutral-500">
                           {meta?.paymentChannel || ord.paymentMethod} ({ord.paymentStatus})
+                        </span>
+                        <span className="text-[10px] text-neutral-400">
+                          {new Date(ord.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
                         </span>
                       </div>
                       <div className="font-bold text-neutral-900">
@@ -1447,7 +1637,7 @@ export const WhatsAppBilling = () => {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -1457,7 +1647,7 @@ export const WhatsAppBilling = () => {
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#641B32] text-white text-[11px] font-semibold hover:bg-[#7B1E35] cursor-pointer"
                     >
                       <Truck className="w-3.5 h-3.5" />
-                      <span>Shipping Label</span>
+                      <span>Label</span>
                     </button>
                     <button
                       type="button"
@@ -1468,15 +1658,41 @@ export const WhatsAppBilling = () => {
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-neutral-300 bg-white text-neutral-800 text-[11px] font-semibold hover:bg-neutral-50 cursor-pointer"
                     >
                       <FileText className="w-3.5 h-3.5" />
-                      <span>View Bill</span>
+                      <span>Bill</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => shareBillOnWhatsApp(ord)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#25D366] hover:bg-[#1EB956] text-white text-[11px] font-bold cursor-pointer"
+                      title="Share Bill to customer's WhatsApp"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Share Bill</span>
                     </button>
                     <Link
                       to={`/admin/orders/${ord.id}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-neutral-300 bg-white text-neutral-700 text-[11px] font-medium hover:bg-neutral-50"
+                      className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-neutral-300 bg-white text-neutral-700 text-[11px] font-medium hover:bg-neutral-50"
                     >
-                      <span>Order Page</span>
+                      <span>Manage</span>
                       <ExternalLink className="w-3 h-3" />
                     </Link>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm(`Delete order #${ord.orderNumber}? This cannot be undone.`)) return;
+                        try {
+                          await adminService.deleteOrder(ord.id);
+                          setRecentOrders((prev) => prev.filter((x) => x.id !== ord.id));
+                          setSelectedOrderIds((prev) => prev.filter((x) => x !== ord.id));
+                        } catch (err) {
+                          alert(err.response?.data?.message || 'Failed to delete order');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer"
+                      title="Delete Order"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               );
@@ -1485,7 +1701,7 @@ export const WhatsAppBilling = () => {
         )}
       </div>
 
-      {/* Preview & Print Modal (Shipping Label + Bill) */}
+      {/* Preview & Print Modal (Shipping Label + Bill + WhatsApp Share) */}
       {previewOrder && (
         <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-lg max-w-2xl w-full p-5 space-y-4 shadow-2xl my-8">
@@ -1517,7 +1733,31 @@ export const WhatsAppBilling = () => {
                 </button>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => shareBillOnWhatsApp(previewOrder)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#25D366] hover:bg-[#1EB956] text-white rounded text-xs font-bold cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>Share Bill (WhatsApp)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={sharingImage}
+                  onClick={async () => {
+                    setSharingImage(true);
+                    try {
+                      await shareBillImageOrDownload(previewOrder);
+                    } finally {
+                      setSharingImage(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 rounded text-xs font-semibold cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4 text-[#641B32]" />
+                  <span>{sharingImage ? 'Preparing...' : 'Share Bill Photo'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -1547,6 +1787,11 @@ export const WhatsAppBilling = () => {
             )}
           </div>
         </div>
+      )}
+
+      {/* Batch Shipping Label Modal */}
+      {batchOrders.length > 0 && (
+        <BatchLabelPrintModal orders={batchOrders} onClose={() => setBatchOrders([])} />
       )}
     </div>
   );

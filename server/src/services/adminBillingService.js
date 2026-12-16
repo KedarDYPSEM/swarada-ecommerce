@@ -504,18 +504,42 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
   return createdOrder;
 };
 
+const getIstDateString = (offsetDays = 0) => {
+  const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000);
+  return istNow.toISOString().slice(0, 10);
+};
+
 /**
- * List WhatsApp Billing orders for quick history & reprinting
+ * List WhatsApp Billing orders for quick history, date filtering & batch label printing
  */
-const listWhatsAppOrders = async (limit = 25) => {
+const listWhatsAppOrders = async (query = {}) => {
+  const limitVal = typeof query === 'object' ? query.limit : query;
+  const take = Math.min(200, Math.max(1, parseInt(limitVal, 10) || 50));
+
+  const where = {
+    OR: [
+      { orderNumber: { startsWith: 'SW-WA-' } },
+      { adminNotes: { contains: WA_META_START } },
+    ],
+  };
+
+  let targetDay = null;
+  if (query?.dateFilter === 'today') targetDay = getIstDateString(0);
+  else if (query?.dateFilter === 'yesterday') targetDay = getIstDateString(-1);
+  else if (query?.date && /^\d{4}-\d{2}-\d{2}$/.test(String(query.date).trim())) {
+    targetDay = String(query.date).trim();
+  }
+
+  if (targetDay) {
+    where.createdAt = {
+      gte: new Date(`${targetDay}T00:00:00+05:30`),
+      lte: new Date(`${targetDay}T23:59:59.999+05:30`),
+    };
+  }
+
   return prisma.order.findMany({
-    where: {
-      OR: [
-        { orderNumber: { startsWith: 'SW-WA-' } },
-        { adminNotes: { contains: WA_META_START } },
-      ],
-    },
-    take: Math.min(100, Math.max(1, parseInt(limit, 10) || 25)),
+    where,
+    take,
     orderBy: { createdAt: 'desc' },
     include: {
       items: {

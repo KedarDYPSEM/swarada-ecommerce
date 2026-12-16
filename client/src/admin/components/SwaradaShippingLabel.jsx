@@ -47,65 +47,73 @@ export const SwaradaShippingLabel = ({ order, id = 'shipping-label-printable' })
       id={id}
       className="border-[3px] border-black bg-white text-black font-sans mx-auto max-w-[540px]"
     >
-      {/* Row 1: Black Swarada Logo + Red Fragile Handle With Care */}
+      {/* Row 1: Red Swarada Logo (Left) | Order No + Fragile (Middle) | Courier/COD Box (Right) */}
       <div className="grid grid-cols-12 border-b-[3px] border-black">
-        <div className="col-span-7 bg-black flex items-center justify-center p-1.5 border-r-[2px] border-black">
+        <div className="col-span-6 bg-[#C40B14] flex items-center justify-center p-1 border-r-[2.5px] border-black">
           <img
             src="/shipping-label-logo.png"
             alt="Swarada Saree Center"
-            className="w-full max-h-[86px] object-contain"
+            className="w-full max-h-[104px] object-contain"
           />
         </div>
-        <div className="col-span-5 bg-white flex items-center justify-center p-2.5">
-          <div className="border-[2.5px] border-[#DC2626] rounded-md px-2.5 py-1.5 flex items-center gap-2 w-full justify-center">
-            <svg viewBox="0 0 36 44" className="w-7 h-8 shrink-0 fill-[#DC2626]" aria-hidden="true">
-              <path d="M8 2h20c0 10-3 18-8.5 20.5V39h6.5v3H10v-3h6.5V22.5C11 20 8 12 8 2z" />
-              <path
-                d="M18.5 5l-3 7 4 2-2.5 7.5"
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <div className="text-left leading-none">
-              <div className="text-[22px] font-black tracking-tight text-[#DC2626]">FRAGILE</div>
-              <div className="text-[8.5px] font-extrabold text-[#DC2626] tracking-[0.04em] mt-0.5">
-                HANDLE WITH CARE
+
+        <div className="col-span-3 border-r-[2.5px] border-black flex flex-col bg-white">
+          <div className="flex-1 border-b-[2.5px] border-black px-1.5 py-1.5 flex flex-col items-center justify-center text-center">
+            <div className="text-[12px] font-semibold text-black leading-tight">Order No:</div>
+            <div className="font-mono text-[11px] font-extrabold text-black break-all mt-0.5 leading-tight">
+              #{order.orderNumber}
+            </div>
+          </div>
+
+          <div className="px-1.5 py-1.5 flex items-center justify-center bg-white">
+            <div className="border-[2px] border-[#DC2626] rounded px-1.5 py-1 flex items-center gap-1.5 w-full justify-center">
+              <svg viewBox="0 0 36 44" className="w-5 h-6 shrink-0 fill-[#DC2626]" aria-hidden="true">
+                <path d="M8 2h20c0 10-3 18-8.5 20.5V39h6.5v3H10v-3h6.5V22.5C11 20 8 12 8 2z" />
+                <path
+                  d="M18.5 5l-3 7 4 2-2.5 7.5"
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <div className="text-left leading-none">
+                <div className="text-[14px] font-black tracking-tight text-[#DC2626]">FRAGILE</div>
+                <div className="text-[6.5px] font-extrabold text-[#DC2626] tracking-[0.03em] mt-0.5">
+                  HANDLE WITH CARE
+                </div>
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="col-span-3 bg-white p-2 flex flex-col items-center justify-center text-center">
+          {order.paymentMethod === 'COD' ? (
+            <div className="border-2 border-[#DC2626] rounded px-2 py-1 text-[#DC2626] font-extrabold text-xs leading-tight">
+              <div>COD</div>
+              <div className="text-sm">₹{order.totalAmount}</div>
+            </div>
+          ) : null}
         </div>
       </div>
 
       {/* Row 2: Blank Space -> To Address + All Ordered Product Photos */}
       <div className="border-b-[3px] border-black p-4 min-h-[260px] flex flex-col justify-between gap-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1 break-words space-y-0.5 text-[14px] leading-snug text-black font-semibold">
-            <div className="font-bold text-[15px]">To,</div>
-            <div className="font-extrabold text-[15px] uppercase">{order.shippingName}</div>
-            <div>{order.shippingAddressLine1 || order.shippingAddress1}</div>
-            {(order.shippingAddressLine2 || order.shippingAddress2) && (
-              <div>{order.shippingAddressLine2 || order.shippingAddress2}</div>
-            )}
-            {order.shippingLandmark && (
-              <div className="text-[13px] font-normal">Landmark: {order.shippingLandmark}</div>
-            )}
-            <div className="font-extrabold">
-              {order.shippingCity}, {order.shippingState} {order.shippingPincode}
-            </div>
-            <div className="font-extrabold">Mobile: {order.shippingPhone}</div>
+        <div className="min-w-0 break-words space-y-0.5 text-[14px] leading-snug text-black font-semibold">
+          <div className="font-bold text-[15px]">To,</div>
+          <div className="font-extrabold text-[15px] uppercase">{order.shippingName}</div>
+          <div>{order.shippingAddressLine1 || order.shippingAddress1}</div>
+          {(order.shippingAddressLine2 || order.shippingAddress2) && (
+            <div>{order.shippingAddressLine2 || order.shippingAddress2}</div>
+          )}
+          {order.shippingLandmark && (
+            <div className="text-[13px] font-normal">Landmark: {order.shippingLandmark}</div>
+          )}
+          <div className="font-extrabold">
+            {order.shippingCity}, {order.shippingState} {order.shippingPincode}
           </div>
-
-          <div className="text-right text-[11px] font-bold shrink-0 space-y-1">
-            <div className="font-mono border border-black px-2 py-0.5 inline-block">
-              #{order.orderNumber}
-            </div>
-            {order.paymentMethod === 'COD' && (
-              <div className="text-[#DC2626] font-extrabold">COD: ₹{order.totalAmount}</div>
-            )}
-          </div>
+          <div className="font-extrabold">Mobile: {order.shippingPhone}</div>
         </div>
 
         {/* Ordered Product Photos (All items) */}
