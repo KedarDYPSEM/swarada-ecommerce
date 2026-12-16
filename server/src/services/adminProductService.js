@@ -140,9 +140,6 @@ const createProduct = async (data, adminId) => {
   if (data.occasion && !initialAttributes.some((a) => a.name === 'Occasion')) {
     initialAttributes.push({ name: 'Occasion', value: data.occasion.trim() });
   }
-  if (data.isHandloom !== undefined && !initialAttributes.some((a) => a.name === 'Handloom Certified')) {
-    initialAttributes.push({ name: 'Handloom Certified', value: data.isHandloom ? 'Yes (Authentic Handloom)' : 'Powerloom / Mill' });
-  }
 
   // Verify unique SKU
   const existingSku = await prisma.product.findUnique({ where: { sku: sku.trim() } });
@@ -466,9 +463,6 @@ const updateProduct = async (id, data, adminId) => {
     if (data.occasion && !incomingAttributes.some((a) => a.name === 'Occasion')) {
       incomingAttributes.push({ name: 'Occasion', value: data.occasion.trim() });
     }
-    if (data.isHandloom !== undefined && !incomingAttributes.some((a) => a.name === 'Handloom Certified')) {
-      incomingAttributes.push({ name: 'Handloom Certified', value: data.isHandloom ? 'Yes (Authentic Handloom)' : 'Powerloom / Mill' });
-    }
 
     if (attributes !== undefined || incomingAttributes.length > 0) {
       await tx.productAttribute.deleteMany({ where: { productId } });
@@ -644,6 +638,52 @@ const duplicateProduct = async (id, adminId) => {
   );
 };
 
+/**
+ * Remove auto-added Pure Handloom badges & Handloom Certified spec rows from all products
+ */
+const clearAutoHandloomTags = async () => {
+  const deletedHandloomSpecs = await prisma.productAttribute.deleteMany({
+    where: { name: 'Handloom Certified' },
+  });
+
+  const deletedBadgeLabels = await prisma.productAttribute.deleteMany({
+    where: {
+      name: 'Badge Label',
+      value: { contains: 'Pure Handloom' },
+    },
+  });
+
+  const customBadgeAttrs = await prisma.productAttribute.findMany({
+    where: { name: 'Custom Badges' },
+  });
+
+  let updatedCustomBadges = 0;
+  for (const attr of customBadgeAttrs) {
+    try {
+      const arr = JSON.parse(attr.value);
+      if (!Array.isArray(arr)) continue;
+      const filtered = arr.filter((b) => !String(b).toLowerCase().includes('pure handloom'));
+      if (filtered.length !== arr.length) {
+        if (filtered.length === 0) {
+          await prisma.productAttribute.delete({ where: { id: attr.id } });
+        } else {
+          await prisma.productAttribute.update({
+            where: { id: attr.id },
+            data: { value: JSON.stringify(filtered) },
+          });
+        }
+        updatedCustomBadges++;
+      }
+    } catch {}
+  }
+
+  return {
+    removedHandloomSpecs: deletedHandloomSpecs.count,
+    removedBadgeLabels: deletedBadgeLabels.count,
+    updatedCustomBadges,
+  };
+};
+
 module.exports = {
   listProducts,
   getProductById,
@@ -651,4 +691,5 @@ module.exports = {
   updateProduct,
   deleteProduct,
   duplicateProduct,
+  clearAutoHandloomTags,
 };

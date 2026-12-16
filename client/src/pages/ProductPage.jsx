@@ -81,16 +81,6 @@ export const ProductPage = () => {
       }
     });
 
-    // 3. Fallback: if no custom badges configured, check Handloom Certified attribute
-    if (badges.length === 0) {
-      const handloomAttr = (product.attributes || []).find((a) => a.name === 'Handloom Certified');
-      if (handloomAttr && handloomAttr.value?.toLowerCase().includes('yes')) {
-        badges.push('✦ Pure Handloom');
-      } else if (product.isHandloom) {
-        badges.push('✦ Pure Handloom');
-      }
-    }
-
     return badges;
   }, [product]);
   const [showReviewModal, setShowReviewModal] = useState(false);

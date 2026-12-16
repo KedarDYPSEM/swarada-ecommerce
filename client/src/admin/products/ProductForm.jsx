@@ -55,9 +55,9 @@ export const ProductForm = () => {
     weaveType: '',
     zariType: '',
     includesBlouse: true,
-    isHandloom: true,
-    handloomCertification: 'Yes (Authentic Handloom)',
-    customLabels: ['✦ Pure Handloom'],
+    isHandloom: false,
+    handloomCertification: '',
+    customLabels: [],
     isFeatured: false,
     isActive: true,
     videoUrl: '',
@@ -112,9 +112,6 @@ export const ProductForm = () => {
                 }
               });
             }
-            if (loadedLabels.length === 0 && (attrMap['Handloom Certified']?.includes('Yes') || p.isHandloom)) {
-              loadedLabels = ['✦ Pure Handloom'];
-            }
 
             setFormData({
               name: p.name || '',
@@ -138,8 +135,8 @@ export const ProductForm = () => {
               weaveType: attrMap['Weave Type'] || attrMap['Weave Technique'] || p.weaveType || '',
               zariType: attrMap['Zari Quality'] || attrMap['Zari Type'] || p.zariType || '',
               includesBlouse: Boolean(p.includesBlouse),
-              isHandloom: attrMap['Handloom Certified'] ? attrMap['Handloom Certified'].includes('Yes') : Boolean(p.isHandloom),
-              handloomCertification: attrMap['Handloom Certified'] || (p.isHandloom ? 'Yes (Authentic Handloom)' : 'Powerloom / Mill'),
+              isHandloom: attrMap['Handloom Certified'] ? attrMap['Handloom Certified'].includes('Yes') : false,
+              handloomCertification: attrMap['Handloom Certified'] || '',
               customLabels: loadedLabels,
               isFeatured: Boolean(p.isFeatured),
               isActive: Boolean(p.isActive),
@@ -333,8 +330,6 @@ export const ProductForm = () => {
       if (formData.occasion?.trim()) attributes.push({ name: 'Occasion', value: formData.occasion.trim() });
       if (formData.handloomCertification?.trim()) {
         attributes.push({ name: 'Handloom Certified', value: formData.handloomCertification.trim() });
-      } else if (formData.isHandloom !== undefined) {
-        attributes.push({ name: 'Handloom Certified', value: formData.isHandloom ? 'Yes (Authentic Handloom)' : 'Powerloom / Mill' });
       }
 
       // Save custom badge labels
@@ -1250,25 +1245,25 @@ export const ProductForm = () => {
             </div>
           </div>
 
-          {/* Handloom Certification Specification Table Control */}
+          {/* Optional Weave / Handloom Specification Control (hidden by default) */}
           <div className="pt-3 border-t border-neutral-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block font-semibold text-neutral-700 text-xs mb-1">
-                Handloom Certified (in Specification Table)
+                Handloom Specification Row (Optional — Off by Default)
               </label>
               <select
-                value={formData.handloomCertification || 'Yes (Authentic Handloom)'}
+                value={formData.handloomCertification || ''}
                 onChange={(e) => {
                   const val = e.target.value;
-                  const isH = val.includes('Yes');
                   setFormData({
                     ...formData,
                     handloomCertification: val,
-                    isHandloom: isH,
+                    isHandloom: val.includes('Yes'),
                   });
                 }}
                 className="w-full px-3 py-1.5 text-xs border border-neutral-200 rounded focus:ring-1 focus:ring-[#641B32]"
               >
+                <option value="">Not Shown (Hide from Specification Table)</option>
                 <option value="Yes (Authentic Handloom)">Yes (Authentic Handloom)</option>
                 <option value="Powerloom / Mill">Powerloom / Mill</option>
                 <option value="Semi-Handloom Weave">Semi-Handloom Weave</option>
@@ -1276,7 +1271,7 @@ export const ProductForm = () => {
                 <option value="Jacquard Machine Weave">Jacquard Machine Weave</option>
               </select>
               <p className="text-[11px] text-neutral-400 mt-1">
-                Controls the &ldquo;Handloom Certified&rdquo; text shown in the specifications grid.
+                Leave as &ldquo;Not Shown&rdquo; for regular sarees; choose &ldquo;Yes&rdquo; only for genuine handloom sarees.
               </p>
             </div>
           </div>
@@ -1302,16 +1297,6 @@ export const ProductForm = () => {
               className="rounded text-[#641B32] focus:ring-[#641B32]"
             />
             <span className="font-semibold text-neutral-800">Feature on Homepage Banner Grid</span>
-          </label>
-
-          <label className="flex items-center space-x-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={formData.isHandloom}
-              onChange={(e) => setFormData({ ...formData, isHandloom: e.target.checked })}
-              className="rounded text-[#641B32] focus:ring-[#641B32]"
-            />
-            <span className="font-semibold text-neutral-800">Verified Authentic Handloom Tag</span>
           </label>
         </div>
 

@@ -91,6 +91,15 @@ const toggleProductStatus = catchAsync(async (req, res) => {
   });
 });
 
+const clearAutoHandloomTags = catchAsync(async (req, res) => {
+  const result = await adminProductService.clearAutoHandloomTags();
+  res.json({
+    success: true,
+    message: `Removed Handloom tags from existing products (${result.removedHandloomSpecs} spec row(s), ${result.updatedCustomBadges + result.removedBadgeLabels} badge entry(s)).`,
+    data: result,
+  });
+});
+
 module.exports = {
   listProducts,
   getProductById,
@@ -98,6 +107,7 @@ module.exports = {
   updateProduct,
   duplicateProduct,
   deleteProduct,
+  clearAutoHandloomTags,
   adjustStock,
   toggleProductStatus,
 };

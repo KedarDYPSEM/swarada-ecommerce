@@ -36,14 +36,6 @@ export const ProductCard = ({ product }) => {
         badges.push(a.value.trim());
       }
     });
-    if (badges.length === 0) {
-      const handloomAttr = (product.attributes || []).find((a) => a.name === 'Handloom Certified');
-      if (handloomAttr && handloomAttr.value?.toLowerCase().includes('yes')) {
-        badges.push('✦ Pure Handloom');
-      } else if (product.isHandloom) {
-        badges.push('✦ Pure Handloom');
-      }
-    }
     return badges;
   })();
 

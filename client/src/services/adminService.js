@@ -40,6 +40,10 @@ const adminService = {
     const res = await api.post(`/admin/products/${id}/adjust-stock`, data);
     return res.data;
   },
+  clearAutoHandloomTags: async () => {
+    const res = await api.post('/admin/products/clear-handloom-tags', {});
+    return res.data;
+  },
 
   // Orders
   getOrders: async (params = {}) => {

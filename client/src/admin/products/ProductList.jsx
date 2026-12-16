@@ -37,6 +37,27 @@ export const ProductList = () => {
   const [adjustReason, setAdjustReason] = useState('Manual stock adjustment / physical count');
   const [actionLoading, setActionLoading] = useState(false);
   const [togglingId, setTogglingId] = useState(null);
+  const [cleaningHandloom, setCleaningHandloom] = useState(false);
+
+  const handleClearHandloomTagsAll = async () => {
+    if (
+      !window.confirm(
+        'Remove auto-added "Pure Handloom" badge and "Handloom Certified" specification row from ALL existing sarees? You can still add badges back individually to only your few pure handloom sarees.'
+      )
+    ) {
+      return;
+    }
+    setCleaningHandloom(true);
+    try {
+      const res = await adminService.clearAutoHandloomTags();
+      alert(res?.message || 'Removed Pure Handloom & Handloom Certified tags from all products.');
+      fetchProducts();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to clean handloom tags.');
+    } finally {
+      setCleaningHandloom(false);
+    }
+  };
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -186,7 +207,16 @@ export const ProductList = () => {
           </p>
         </div>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            disabled={cleaningHandloom}
+            onClick={handleClearHandloomTagsAll}
+            className="px-3 py-1.5 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-semibold cursor-pointer disabled:opacity-60"
+            title="Remove previously auto-added Pure Handloom & Handloom Certified tags from all existing sarees"
+          >
+            {cleaningHandloom ? 'Cleaning...' : 'Remove Handloom Tags from All Sarees'}
+          </button>
           <Link to="/admin/products/new">
             <Button variant="primary" size="sm" className="bg-[#641B32] hover:bg-[#7B1E35]">
               <Plus className="w-3.5 h-3.5 mr-1" />

@@ -25,6 +25,7 @@ router.patch('/notifications/:id/read', adminDashboard.markNotificationRead);
 
 // Products
 router.get('/products', adminProduct.listProducts);
+router.post('/products/clear-handloom-tags', adminProduct.clearAutoHandloomTags);
 router.post('/products', adminProduct.createProduct);
 router.get('/products/:id', adminProduct.getProductById);
 router.put('/products/:id', adminProduct.updateProduct);
