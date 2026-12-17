@@ -23,13 +23,23 @@ const getSalesReport = async (query = {}) => {
   }
 
   const hasDateFilter = Boolean(dateWhere.gte || dateWhere.lte);
+  const channel = String(query.channel || '').trim().toUpperCase();
+  const channelFilter =
+    channel === 'WHATSAPP'
+      ? { orderNumber: { startsWith: 'SW-WA-' } }
+      : channel === 'WEBSITE'
+        ? { NOT: { orderNumber: { startsWith: 'SW-WA-' } } }
+        : {};
+
   const validWhere = {
     status: { notIn: ['CANCELLED', 'REFUNDED'] },
     ...(hasDateFilter ? { createdAt: dateWhere } : {}),
+    ...channelFilter,
   };
   const cancelledWhere = {
     status: { in: ['CANCELLED', 'REFUNDED'] },
     ...(hasDateFilter ? { createdAt: dateWhere } : {}),
+    ...channelFilter,
   };
 
   const [orders, cancelledAgg, categories] = await Promise.all([

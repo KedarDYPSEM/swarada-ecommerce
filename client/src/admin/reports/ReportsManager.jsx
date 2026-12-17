@@ -28,14 +28,68 @@ const getIstYmd = (offsetDays = 0) => {
   return ist.toISOString().slice(0, 10);
 };
 
+const ReportPrintBanner = ({ title, periodLabel, channelLabel }) => (
+  <div className="hidden print:block border-b-2 border-black pb-2 mb-3">
+    <div className="text-base font-black uppercase text-black">
+      Swarada Saree Center — {title}
+    </div>
+    <div className="text-[11px] font-semibold text-neutral-700">
+      Period: {periodLabel} • Channel: {channelLabel} • Printed: {new Date().toLocaleString('en-IN')}
+    </div>
+  </div>
+);
+
+const ReportCardActions = ({ onPrint, onPdf, onXls, disabled }) => (
+  <div className="flex flex-wrap items-center gap-1.5 print-hidden shrink-0">
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onPrint}
+      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-neutral-900 hover:bg-black text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+      title="Print this report only"
+    >
+      <Printer className="w-3 h-3" />
+      <span>Print</span>
+    </button>
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onPdf}
+      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+      title="Export this report to PDF"
+    >
+      <FileText className="w-3 h-3" />
+      <span>PDF</span>
+    </button>
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onXls}
+      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+      title="Export this report to Excel (.xls)"
+    >
+      <FileSpreadsheet className="w-3 h-3" />
+      <span>XLS</span>
+    </button>
+  </div>
+);
+
 export const ReportsManager = () => {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [period, setPeriod] = useState('month'); // 'today' | 'yesterday' | 'week' | 'month' | 'lastMonth' | 'all' | 'custom'
+  const [channelFilter, setChannelFilter] = useState(''); // '' | 'WEBSITE' | 'WHATSAPP'
   const [startDateInput, setStartDateInput] = useState('');
   const [endDateInput, setEndDateInput] = useState('');
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'ledger' | 'gst' | 'profit'
   const [ledgerSearch, setLedgerSearch] = useState('');
+
+  const channelLabel =
+    channelFilter === 'WEBSITE'
+      ? 'Website Orders Only'
+      : channelFilter === 'WHATSAPP'
+        ? 'WhatsApp Billing Orders Only'
+        : 'All Channels (Website + WhatsApp)';
 
   const resolveRange = (p = period, sIn = startDateInput, eIn = endDateInput) => {
     const today = getIstYmd(0);
@@ -71,13 +125,19 @@ export const ReportsManager = () => {
     return { startDate: undefined, endDate: undefined, label: 'All Time' };
   };
 
-  const fetchReport = async (p = period, sIn = startDateInput, eIn = endDateInput) => {
+  const fetchReport = async (
+    p = period,
+    sIn = startDateInput,
+    eIn = endDateInput,
+    ch = channelFilter
+  ) => {
     setLoading(true);
     try {
       const { startDate, endDate } = resolveRange(p, sIn, eIn);
       const params = {};
       if (startDate) params.startDate = startDate;
       if (endDate) params.endDate = endDate;
+      if (ch) params.channel = ch;
 
       const res = await adminService.getSalesReport(params);
       if (res && res.data) {
@@ -91,8 +151,8 @@ export const ReportsManager = () => {
   };
 
   useEffect(() => {
-    fetchReport(period, startDateInput, endDateInput);
-  }, [period]);
+    fetchReport(period, startDateInput, endDateInput, channelFilter);
+  }, [period, channelFilter]);
 
   const kpis = report?.kpis || {};
   const gstSummary = report?.gstSummary || { byState: [] };
@@ -116,31 +176,36 @@ export const ReportsManager = () => {
     );
   }, [orderLedger, ledgerSearch]);
 
-  const handleExportXls = () => {
-    const summaryRows = [
-      { Metric: 'Report Period', Value: rangeInfo.label },
-      { Metric: 'Total Valid Orders', Value: kpis.ordersCount || 0 },
-      { Metric: 'Total Units Sold', Value: kpis.totalUnitsSold || 0 },
-      { Metric: 'Gross Sales / Subtotal (INR)', Value: kpis.grossSales || 0 },
-      { Metric: 'Discounts Allowed (INR)', Value: kpis.totalDiscounts || 0 },
-      { Metric: 'Shipping Collected (INR)', Value: kpis.totalShipping || 0 },
-      { Metric: 'Net Invoice Revenue (INR)', Value: kpis.netRevenue || 0 },
-      { Metric: 'Taxable Value (Ex-GST & Shipping) (INR)', Value: kpis.taxableSales || 0 },
-      { Metric: 'CGST Total (2.5% Maharashtra) (INR)', Value: gstSummary.cgstTotal || 0 },
-      { Metric: 'SGST Total (2.5% Maharashtra) (INR)', Value: gstSummary.sgstTotal || 0 },
-      { Metric: 'IGST Total (Interstate) (INR)', Value: gstSummary.igstTotal || 0 },
-      { Metric: 'Total GST Liability (INR)', Value: kpis.totalTax || 0 },
-      { Metric: 'Cost of Goods Sold (COGS) (INR)', Value: kpis.totalCostOfGoods || 0 },
-      { Metric: 'Estimated Gross Profit (INR)', Value: kpis.grossProfit || 0 },
-      { Metric: 'Gross Margin (%)', Value: kpis.grossMarginPct || 0 },
-      { Metric: 'Website Store Orders / Revenue (INR)', Value: `${kpis.websiteOrdersCount || 0} / ${kpis.websiteRevenue || 0}` },
-      { Metric: 'WhatsApp Billing Orders / Revenue (INR)', Value: `${kpis.whatsappOrdersCount || 0} / ${kpis.whatsappRevenue || 0}` },
-      { Metric: 'Paid Revenue Collected (INR)', Value: kpis.paidRevenue || 0 },
-      { Metric: 'Pending / COD Receivable (INR)', Value: kpis.pendingRevenue || 0 },
-      { Metric: 'Cancelled Orders / Value (INR)', Value: `${kpis.cancelledCount || 0} / ${kpis.cancelledAmount || 0}` },
-    ];
+  const safeTag = `${rangeInfo.label}${channelFilter ? `_${channelFilter}` : ''}`
+    .replace(/[^a-zA-Z0-9-_]+/g, '_')
+    .slice(0, 36);
 
-    const ledgerRows = orderLedger.map((o) => ({
+  const buildPnlSummaryRows = () => [
+    { Metric: 'Report Period', Value: rangeInfo.label },
+    { Metric: 'Channel Scope', Value: channelLabel },
+    { Metric: 'Total Valid Orders', Value: kpis.ordersCount || 0 },
+    { Metric: 'Total Units Sold', Value: kpis.totalUnitsSold || 0 },
+    { Metric: 'Gross Sales / Subtotal (INR)', Value: kpis.grossSales || 0 },
+    { Metric: 'Discounts Allowed (INR)', Value: kpis.totalDiscounts || 0 },
+    { Metric: 'Shipping Collected (INR)', Value: kpis.totalShipping || 0 },
+    { Metric: 'Net Invoice Revenue (INR)', Value: kpis.netRevenue || 0 },
+    { Metric: 'Taxable Value (Ex-GST & Shipping) (INR)', Value: kpis.taxableSales || 0 },
+    { Metric: 'CGST Total (2.5% Maharashtra) (INR)', Value: gstSummary.cgstTotal || 0 },
+    { Metric: 'SGST Total (2.5% Maharashtra) (INR)', Value: gstSummary.sgstTotal || 0 },
+    { Metric: 'IGST Total (Interstate) (INR)', Value: gstSummary.igstTotal || 0 },
+    { Metric: 'Total GST Liability (INR)', Value: kpis.totalTax || 0 },
+    { Metric: 'Cost of Goods Sold (COGS) (INR)', Value: kpis.totalCostOfGoods || 0 },
+    { Metric: 'Estimated Gross Profit (INR)', Value: kpis.grossProfit || 0 },
+    { Metric: 'Gross Margin (%)', Value: kpis.grossMarginPct || 0 },
+    { Metric: 'Website Store Orders / Revenue (INR)', Value: `${kpis.websiteOrdersCount || 0} / ${kpis.websiteRevenue || 0}` },
+    { Metric: 'WhatsApp Billing Orders / Revenue (INR)', Value: `${kpis.whatsappOrdersCount || 0} / ${kpis.whatsappRevenue || 0}` },
+    { Metric: 'Paid Revenue Collected (INR)', Value: kpis.paidRevenue || 0 },
+    { Metric: 'Pending / COD Receivable (INR)', Value: kpis.pendingRevenue || 0 },
+    { Metric: 'Cancelled Orders / Value (INR)', Value: `${kpis.cancelledCount || 0} / ${kpis.cancelledAmount || 0}` },
+  ];
+
+  const buildLedgerRows = (source = filteredLedger) =>
+    source.map((o) => ({
       Date: o.dateIst,
       'Invoice / Order No': o.orderNumber,
       Channel: o.channel,
@@ -167,7 +232,8 @@ export const ReportsManager = () => {
       'Order Status': o.status,
     }));
 
-    const gstRows = (gstSummary.byState || []).map((st) => ({
+  const buildGstRows = () =>
+    (gstSummary.byState || []).map((st) => ({
       State: st.state,
       'Supply Type': st.isIntrastate ? 'Intra-State (CGST+SGST)' : 'Inter-State (IGST)',
       Orders: st.orderCount,
@@ -179,7 +245,8 @@ export const ReportsManager = () => {
       'Invoice Total (INR)': st.invoiceTotal,
     }));
 
-    const profitRows = productProfit.map((p) => ({
+  const buildProductProfitRows = () =>
+    productProfit.map((p) => ({
       SKU: p.sku,
       'Product Name': p.name,
       'Units Sold': p.unitsSold,
@@ -191,7 +258,15 @@ export const ReportsManager = () => {
       'Margin (%)': p.marginPct,
     }));
 
-    const dailyRows = dailyBreakdown.map((d) => ({
+  const buildCategoryRows = () =>
+    categoryPerformance.map((c) => ({
+      Category: c.name,
+      'Units Sold': c.unitsSold,
+      'Revenue (INR)': c.revenue,
+    }));
+
+  const buildDailyRows = () =>
+    dailyBreakdown.map((d) => ({
       Date: d.date,
       Orders: d.ordersCount,
       Units: d.unitsSold,
@@ -202,111 +277,346 @@ export const ReportsManager = () => {
       'Est. Profit (INR)': d.profit,
     }));
 
-    const safeTag = rangeInfo.label.replace(/[^a-zA-Z0-9-_]+/g, '_').slice(0, 32);
+  const buildChannelPaymentSheets = () => [
+    {
+      name: 'Channel Split',
+      rows: [
+        { Channel: 'Website Store', Orders: kpis.websiteOrdersCount || 0, 'Revenue (INR)': kpis.websiteRevenue || 0 },
+        { Channel: 'WhatsApp Billing', Orders: kpis.whatsappOrdersCount || 0, 'Revenue (INR)': kpis.whatsappRevenue || 0 },
+      ],
+    },
+    {
+      name: 'Payment Methods',
+      rows: paymentBreakdown.map((pm) => ({
+        'Payment Method': pm.method,
+        Orders: pm.orderCount,
+        'Amount (INR)': pm.revenue,
+      })),
+    },
+  ];
+
+  // Pdf table builders
+  const pdfPnlTable = () => ({
+    heading: `Profit & Loss (P&L) Statement (${channelLabel})`,
+    columns: ['Particulars', 'Amount / Value'],
+    rows: [
+      ['Gross Product Sales (Subtotal)', formatPdfRupee(kpis.grossSales)],
+      ['Less: Discounts Allowed', `- ${formatPdfRupee(kpis.totalDiscounts)}`],
+      ['Less: GST Output Liability', `- ${formatPdfRupee(kpis.totalTax)}`],
+      ['Net Taxable Product Revenue', formatPdfRupee(kpis.taxableSales)],
+      ['Less: Purchase Cost of Goods Sold (COGS)', `- ${formatPdfRupee(kpis.totalCostOfGoods)}`],
+      [`Estimated Gross Profit (${kpis.grossMarginPct || 0}%)`, formatPdfRupee(kpis.grossProfit)],
+      ['Add: Shipping Collected', formatPdfRupee(kpis.totalShipping)],
+      ['Net Invoice Revenue', formatPdfRupee(kpis.netRevenue)],
+      [`Cancelled / Refunded (${kpis.cancelledCount || 0} orders)`, formatPdfRupee(kpis.cancelledAmount)],
+    ],
+  });
+
+  const pdfChannelTable = () => ({
+    heading: 'Sales Channel & Payment Breakdown',
+    columns: ['Channel / Payment Method', 'Orders', 'Amount'],
+    rows: [
+      ['Website Store Orders', kpis.websiteOrdersCount || 0, formatPdfRupee(kpis.websiteRevenue)],
+      ['WhatsApp Billing Orders', kpis.whatsappOrdersCount || 0, formatPdfRupee(kpis.whatsappRevenue)],
+      ...paymentBreakdown.map((pm) => [`Payment: ${pm.method}`, pm.orderCount, formatPdfRupee(pm.revenue)]),
+    ],
+  });
+
+  const pdfDailyTable = () => ({
+    heading: 'Day-Wise Sales, Tax & Profit Summary',
+    columns: ['Date', 'Orders', 'Units', 'Taxable', 'GST', 'Revenue', 'Cost (COGS)', 'Est. Profit'],
+    rows: dailyBreakdown.map((d) => [
+      d.date,
+      d.ordersCount,
+      d.unitsSold,
+      formatPdfRupee(d.taxableValue),
+      formatPdfRupee(d.tax),
+      formatPdfRupee(d.revenue),
+      formatPdfRupee(d.costOfGoods),
+      formatPdfRupee(d.profit),
+    ]),
+  });
+
+  const pdfGstTable = () => ({
+    heading: 'State-Wise GST Tax Register (Home State: Maharashtra)',
+    columns: ['State', 'Supply Type', 'Orders', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Total GST', 'Invoice Total'],
+    rows: (gstSummary.byState || []).map((st) => [
+      st.state,
+      st.isIntrastate ? 'Intra-State' : 'Inter-State',
+      st.orderCount,
+      formatPdfRupee(st.taxableValue),
+      formatPdfRupee(st.cgst),
+      formatPdfRupee(st.sgst),
+      formatPdfRupee(st.igst),
+      formatPdfRupee(st.totalGst),
+      formatPdfRupee(st.invoiceTotal),
+    ]),
+    footer: [
+      'TOTAL',
+      '',
+      kpis.ordersCount || 0,
+      formatPdfRupee(gstSummary.taxableSales),
+      formatPdfRupee(gstSummary.cgstTotal),
+      formatPdfRupee(gstSummary.sgstTotal),
+      formatPdfRupee(gstSummary.igstTotal),
+      formatPdfRupee(gstSummary.totalTax),
+      formatPdfRupee(kpis.netRevenue),
+    ],
+  });
+
+  const pdfProductProfitTable = () => ({
+    heading: 'Product-Wise Sales & Profitability Ledger',
+    columns: ['SKU', 'Product', 'Qty', 'Taxable', 'GST', 'Total Sales', 'Cost (COGS)', 'Profit', 'Margin %'],
+    rows: productProfit.map((p) => [
+      p.sku,
+      p.name,
+      p.unitsSold,
+      formatPdfRupee(p.taxableTotal),
+      formatPdfRupee(p.taxTotal),
+      formatPdfRupee(p.totalRevenue),
+      p.hasCostData ? formatPdfRupee(p.costTotal) : 'Not set',
+      formatPdfRupee(p.profit),
+      `${p.marginPct}%`,
+    ]),
+  });
+
+  const pdfCategoryTable = () => ({
+    heading: 'Sales by Saree Category',
+    columns: ['Category', 'Units Sold', 'Total Revenue'],
+    rows: categoryPerformance.map((c) => [c.name, c.unitsSold, formatPdfRupee(c.revenue)]),
+  });
+
+  const pdfLedgerTable = (source = filteredLedger) => ({
+    heading: `Invoice / Order Accounting Register (${source.length})`,
+    fontSize: 6.8,
+    columns: [
+      'Date',
+      'Invoice #',
+      'Channel',
+      'Customer',
+      'State',
+      'Taxable',
+      'CGST',
+      'SGST',
+      'IGST',
+      'Total',
+      'Cost',
+      'Profit',
+      'Status',
+    ],
+    rows: source.map((o) => [
+      o.dateIst,
+      o.orderNumber,
+      o.channel === 'WhatsApp Billing' ? 'WhatsApp' : 'Website',
+      o.customerName,
+      o.state,
+      formatPdfRupee(o.taxableValue),
+      formatPdfRupee(o.cgst),
+      formatPdfRupee(o.sgst),
+      formatPdfRupee(o.igst),
+      formatPdfRupee(o.totalAmount),
+      formatPdfRupee(o.costOfGoods),
+      formatPdfRupee(o.profit),
+      `${o.paymentStatus}/${o.status}`,
+    ]),
+  });
+
+  const commonSummaryPairs = [
+    { label: 'Net Revenue', value: formatPdfRupee(kpis.netRevenue) },
+    { label: 'Taxable Sales', value: formatPdfRupee(kpis.taxableSales) },
+    { label: 'Total GST', value: formatPdfRupee(kpis.totalTax) },
+    { label: 'Est. Gross Profit', value: `${formatPdfRupee(kpis.grossProfit)} (${kpis.grossMarginPct || 0}%)` },
+  ];
+
+  // Separate Per-Report Exports
+  const exportSingleReportPdf = (reportKey) => {
+    const sub = `${rangeInfo.label} | ${channelLabel}`;
+    if (reportKey === 'pnl') {
+      return exportTablesToPdf({
+        title: `Profit & Loss (P&L) Statement — ${rangeInfo.label}`,
+        subtitle: sub,
+        filename: `Swarada-PnL-Statement-${safeTag}.pdf`,
+        orientation: 'portrait',
+        summaryPairs: commonSummaryPairs,
+        tables: [pdfPnlTable()],
+      });
+    }
+    if (reportKey === 'channel') {
+      return exportTablesToPdf({
+        title: `Sales Channel & Payment Report — ${rangeInfo.label}`,
+        subtitle: sub,
+        filename: `Swarada-Channel-Payments-${safeTag}.pdf`,
+        orientation: 'portrait',
+        summaryPairs: [
+          { label: 'Website Revenue', value: formatPdfRupee(kpis.websiteRevenue) },
+          { label: 'WhatsApp Revenue', value: formatPdfRupee(kpis.whatsappRevenue) },
+          { label: 'Paid Collected', value: formatPdfRupee(kpis.paidRevenue) },
+          { label: 'Pending / COD', value: formatPdfRupee(kpis.pendingRevenue) },
+        ],
+        tables: [pdfChannelTable()],
+      });
+    }
+    if (reportKey === 'daily') {
+      return exportTablesToPdf({
+        title: `Daily Sales, Tax & Profit Trend — ${rangeInfo.label}`,
+        subtitle: sub,
+        filename: `Swarada-Daily-Sales-Profit-${safeTag}.pdf`,
+        orientation: 'landscape',
+        summaryPairs: commonSummaryPairs,
+        tables: [pdfDailyTable()],
+      });
+    }
+    if (reportKey === 'ledger') {
+      return exportTablesToPdf({
+        title: `Invoice & Order Register — ${rangeInfo.label}`,
+        subtitle: sub,
+        filename: `Swarada-Invoice-Register-${safeTag}.pdf`,
+        orientation: 'landscape',
+        summaryPairs: commonSummaryPairs,
+        tables: [pdfLedgerTable(filteredLedger)],
+      });
+    }
+    if (reportKey === 'gst') {
+      return exportTablesToPdf({
+        title: `GST Tax Report (CGST/SGST/IGST) — ${rangeInfo.label}`,
+        subtitle: sub,
+        filename: `Swarada-GST-Report-${safeTag}.pdf`,
+        orientation: 'landscape',
+        summaryPairs: [
+          { label: 'Taxable Value', value: formatPdfRupee(gstSummary.taxableSales) },
+          { label: 'CGST (2.5%)', value: formatPdfRupee(gstSummary.cgstTotal) },
+          { label: 'SGST (2.5%)', value: formatPdfRupee(gstSummary.sgstTotal) },
+          { label: 'IGST (5%)', value: formatPdfRupee(gstSummary.igstTotal) },
+        ],
+        tables: [pdfGstTable()],
+      });
+    }
+    if (reportKey === 'productProfit') {
+      return exportTablesToPdf({
+        title: `Product-Wise Profitability Report — ${rangeInfo.label}`,
+        subtitle: sub,
+        filename: `Swarada-Product-Profit-${safeTag}.pdf`,
+        orientation: 'landscape',
+        summaryPairs: commonSummaryPairs,
+        tables: [pdfProductProfitTable()],
+      });
+    }
+    if (reportKey === 'category') {
+      return exportTablesToPdf({
+        title: `Category-Wise Sales Report — ${rangeInfo.label}`,
+        subtitle: sub,
+        filename: `Swarada-Category-Sales-${safeTag}.pdf`,
+        orientation: 'portrait',
+        summaryPairs: commonSummaryPairs,
+        tables: [pdfCategoryTable()],
+      });
+    }
+  };
+
+  const handleExportActiveTabXls = () => {
+    if (activeTab === 'overview') {
+      exportJsonSheetsToXls(
+        [
+          { name: 'P&L Summary', rows: buildPnlSummaryRows() },
+          ...buildChannelPaymentSheets(),
+          { name: 'Daily Sales & Profit', rows: buildDailyRows() },
+        ],
+        `Swarada-PnL-Overview-${safeTag}.xls`
+      );
+    } else if (activeTab === 'ledger') {
+      exportJsonSheetsToXls(
+        [{ name: 'Invoice Register', rows: buildLedgerRows(filteredLedger) }],
+        `Swarada-Invoice-Register-${safeTag}.xls`
+      );
+    } else if (activeTab === 'gst') {
+      exportJsonSheetsToXls(
+        [{ name: 'GST By State', rows: buildGstRows() }],
+        `Swarada-GST-Report-${safeTag}.xls`
+      );
+    } else if (activeTab === 'profit') {
+      exportJsonSheetsToXls(
+        [
+          { name: 'Product Profitability', rows: buildProductProfitRows() },
+          { name: 'Category Sales', rows: buildCategoryRows() },
+        ],
+        `Swarada-Profit-Category-${safeTag}.xls`
+      );
+    }
+  };
+
+  const handleExportActiveTabPdf = () => {
+    const sub = `${rangeInfo.label} | ${channelLabel}`;
+    if (activeTab === 'overview') {
+      exportTablesToPdf({
+        title: `Sales, P&L & Daily Report — ${rangeInfo.label}`,
+        subtitle: sub,
+        filename: `Swarada-PnL-Overview-${safeTag}.pdf`,
+        orientation: 'landscape',
+        summaryPairs: commonSummaryPairs,
+        tables: [pdfPnlTable(), pdfChannelTable(), pdfDailyTable()],
+      });
+    } else if (activeTab === 'ledger') {
+      exportSingleReportPdf('ledger');
+    } else if (activeTab === 'gst') {
+      exportSingleReportPdf('gst');
+    } else if (activeTab === 'profit') {
+      exportTablesToPdf({
+        title: `Product Profit & Category Sales — ${rangeInfo.label}`,
+        subtitle: sub,
+        filename: `Swarada-Profit-Category-${safeTag}.pdf`,
+        orientation: 'landscape',
+        summaryPairs: commonSummaryPairs,
+        tables: [pdfProductProfitTable(), pdfCategoryTable()],
+      });
+    }
+  };
+
+  const handleExportAllXls = () => {
     exportJsonSheetsToXls(
       [
-        { name: 'Executive Summary', rows: summaryRows },
-        { name: 'Invoice & Order Ledger', rows: ledgerRows },
-        { name: 'GST Tax By State', rows: gstRows },
-        { name: 'Profit By Product', rows: profitRows },
-        { name: 'Daily Sales & Profit', rows: dailyRows },
+        { name: 'Executive Summary', rows: buildPnlSummaryRows() },
+        { name: 'Invoice & Order Ledger', rows: buildLedgerRows(orderLedger) },
+        { name: 'GST Tax By State', rows: buildGstRows() },
+        { name: 'Profit By Product', rows: buildProductProfitRows() },
+        { name: 'Category Sales', rows: buildCategoryRows() },
+        { name: 'Daily Sales & Profit', rows: buildDailyRows() },
       ],
-      `Swarada-Accounting-Report-${safeTag}.xls`
+      `Swarada-Full-Accounting-Pack-${safeTag}.xls`
     );
   };
 
-  const handleExportPdf = () => {
-    const safeTag = rangeInfo.label.replace(/[^a-zA-Z0-9-_]+/g, '_').slice(0, 32);
+  const handleExportAllPdf = () => {
     exportTablesToPdf({
-      title: `Accounting, Profit & GST Report — ${rangeInfo.label}`,
-      subtitle: `Generated: ${new Date().toLocaleString('en-IN')}`,
-      filename: `Swarada-Accounting-Report-${safeTag}.pdf`,
+      title: `Full Accounting, Profit & GST Pack — ${rangeInfo.label}`,
+      subtitle: `${rangeInfo.label} | ${channelLabel}`,
+      filename: `Swarada-Full-Accounting-Pack-${safeTag}.pdf`,
       orientation: 'landscape',
-      summaryPairs: [
-        { label: 'Net Revenue', value: formatPdfRupee(kpis.netRevenue) },
-        { label: 'Taxable Sales', value: formatPdfRupee(kpis.taxableSales) },
-        { label: 'Total GST', value: formatPdfRupee(kpis.totalTax) },
-        { label: 'Est. Gross Profit', value: `${formatPdfRupee(kpis.grossProfit)} (${kpis.grossMarginPct || 0}%)` },
-      ],
+      summaryPairs: commonSummaryPairs,
       tables: [
-        {
-          heading: '1. GST Tax Summary by State (Home State: Maharashtra)',
-          columns: ['State', 'Supply Type', 'Orders', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Total GST', 'Invoice Total'],
-          rows: (gstSummary.byState || []).map((st) => [
-            st.state,
-            st.isIntrastate ? 'Intra-State' : 'Inter-State',
-            st.orderCount,
-            formatPdfRupee(st.taxableValue),
-            formatPdfRupee(st.cgst),
-            formatPdfRupee(st.sgst),
-            formatPdfRupee(st.igst),
-            formatPdfRupee(st.totalGst),
-            formatPdfRupee(st.invoiceTotal),
-          ]),
-          footer: [
-            'TOTAL',
-            '',
-            kpis.ordersCount || 0,
-            formatPdfRupee(gstSummary.taxableSales),
-            formatPdfRupee(gstSummary.cgstTotal),
-            formatPdfRupee(gstSummary.sgstTotal),
-            formatPdfRupee(gstSummary.igstTotal),
-            formatPdfRupee(gstSummary.totalTax),
-            formatPdfRupee(kpis.netRevenue),
-          ],
-        },
-        {
-          heading: '2. Product Profitability & Margin Ledger',
-          columns: ['SKU', 'Product', 'Qty', 'Taxable', 'GST', 'Total Sales', 'Cost (COGS)', 'Profit', 'Margin %'],
-          rows: productProfit.slice(0, 40).map((p) => [
-            p.sku,
-            p.name,
-            p.unitsSold,
-            formatPdfRupee(p.taxableTotal),
-            formatPdfRupee(p.taxTotal),
-            formatPdfRupee(p.totalRevenue),
-            p.hasCostData ? formatPdfRupee(p.costTotal) : 'Not set',
-            formatPdfRupee(p.profit),
-            `${p.marginPct}%`,
-          ]),
-        },
-        {
-          heading: '3. Invoice / Order Accounting Register',
-          fontSize: 6.8,
-          columns: [
-            'Date',
-            'Invoice #',
-            'Channel',
-            'Customer',
-            'State',
-            'Taxable',
-            'CGST',
-            'SGST',
-            'IGST',
-            'Total',
-            'Cost',
-            'Profit',
-            'Status',
-          ],
-          rows: orderLedger.slice(0, 100).map((o) => [
-            o.dateIst,
-            o.orderNumber,
-            o.channel === 'WhatsApp Billing' ? 'WhatsApp' : 'Website',
-            o.customerName,
-            o.state,
-            formatPdfRupee(o.taxableValue),
-            formatPdfRupee(o.cgst),
-            formatPdfRupee(o.sgst),
-            formatPdfRupee(o.igst),
-            formatPdfRupee(o.totalAmount),
-            formatPdfRupee(o.costOfGoods),
-            formatPdfRupee(o.profit),
-            `${o.paymentStatus}/${o.status}`,
-          ]),
-        },
+        pdfGstTable(),
+        pdfProductProfitTable(),
+        { ...pdfLedgerTable(orderLedger.slice(0, 100)), heading: 'Invoice / Order Accounting Register (Latest 100)' },
       ],
     });
   };
+
+  const activeTabPrintId =
+    activeTab === 'ledger'
+      ? 'report-ledger-sheet'
+      : activeTab === 'gst'
+        ? 'report-gst-sheet'
+        : activeTab === 'profit'
+          ? 'report-tab-profit'
+          : 'report-tab-overview';
+
+  const activeTabTitle =
+    activeTab === 'ledger'
+      ? 'Invoice Register'
+      : activeTab === 'gst'
+        ? 'GST Tax Report'
+        : activeTab === 'profit'
+          ? 'Profit & Category'
+          : 'Overview & P&L';
 
   return (
     <div className="space-y-5 max-w-7xl w-full min-w-0 overflow-x-hidden">
@@ -320,7 +630,8 @@ export const ReportsManager = () => {
             Detailed Sales, Profit & GST Reports
           </h1>
           <p className="text-xs text-neutral-500 mt-0.5">
-            Period: <span className="font-semibold text-neutral-800">{rangeInfo.label}</span> — Print-ready P&L, CGST/SGST/IGST register & Excel export.
+            Period: <span className="font-semibold text-neutral-800">{rangeInfo.label}</span> •{' '}
+            <span className="font-semibold text-[#641B32]">{channelLabel}</span>
           </p>
         </div>
 
@@ -328,88 +639,134 @@ export const ReportsManager = () => {
           <button
             type="button"
             disabled={loading || !report}
-            onClick={() => printReportElement('sales-accounting-print-sheet', 'Swarada_Accounting_Report')}
+            onClick={() => printReportElement(activeTabPrintId, `Swarada_${activeTabTitle.replace(/\s+/g, '_')}`)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded bg-neutral-900 hover:bg-black text-white text-xs font-bold cursor-pointer disabled:opacity-50"
           >
             <Printer className="w-3.5 h-3.5" />
-            <span>Print Report</span>
+            <span>Print {activeTabTitle}</span>
           </button>
           <button
             type="button"
             disabled={loading || !report}
-            onClick={handleExportPdf}
+            onClick={handleExportActiveTabPdf}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
           >
             <FileText className="w-3.5 h-3.5" />
-            <span>Export PDF</span>
+            <span>PDF ({activeTabTitle})</span>
           </button>
           <button
             type="button"
             disabled={loading || !report}
-            onClick={handleExportXls}
+            onClick={handleExportActiveTabXls}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Export XLS</span>
+            <span>XLS ({activeTabTitle})</span>
+          </button>
+          <button
+            type="button"
+            disabled={loading || !report}
+            onClick={handleExportAllPdf}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+            title="Download all reports combined in one PDF pack"
+          >
+            <span>All Reports PDF</span>
+          </button>
+          <button
+            type="button"
+            disabled={loading || !report}
+            onClick={handleExportAllXls}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+            title="Download all sheets combined in one XLS pack"
+          >
+            <span>All Reports XLS</span>
           </button>
         </div>
       </div>
 
-      {/* Date Range Filters */}
-      <div className="bg-white rounded-lg border border-neutral-200 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          {[
-            { id: 'today', label: 'Today' },
-            { id: 'yesterday', label: 'Yesterday' },
-            { id: 'week', label: 'Past 7 Days' },
-            { id: 'month', label: 'This Month' },
-            { id: 'lastMonth', label: 'Last Month' },
-            { id: 'all', label: 'All Time' },
-          ].map((p) => (
+      {/* Date Range + Channel Filters */}
+      <div className="bg-white rounded-lg border border-neutral-200 p-3 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {[
+              { id: 'today', label: 'Today' },
+              { id: 'yesterday', label: 'Yesterday' },
+              { id: 'week', label: 'Past 7 Days' },
+              { id: 'month', label: 'This Month' },
+              { id: 'lastMonth', label: 'Last Month' },
+              { id: 'all', label: 'All Time' },
+            ].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setPeriod(p.id)}
+                className={`px-3 py-1.5 rounded font-semibold cursor-pointer transition-colors ${
+                  period === p.id
+                    ? 'bg-[#641B32] text-white'
+                    : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPeriod('custom');
+              fetchReport('custom', startDateInput, endDateInput, channelFilter);
+            }}
+            className="flex flex-wrap items-center gap-2 text-xs"
+          >
+            <Calendar className="w-3.5 h-3.5 text-[#641B32]" />
+            <input
+              type="date"
+              value={startDateInput}
+              onChange={(e) => setStartDateInput(e.target.value)}
+              className="px-2 py-1 border border-neutral-300 rounded text-xs"
+            />
+            <span className="text-neutral-400">to</span>
+            <input
+              type="date"
+              value={endDateInput}
+              onChange={(e) => setEndDateInput(e.target.value)}
+              className="px-2 py-1 border border-neutral-300 rounded text-xs"
+            />
             <button
-              key={p.id}
+              type="submit"
+              className="px-3 py-1.5 rounded bg-neutral-900 hover:bg-black text-white font-semibold cursor-pointer"
+            >
+              Apply
+            </button>
+          </form>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-neutral-100 text-xs">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">Order Channel:</span>
+          {[
+            { id: '', label: 'All Orders (Web + WhatsApp)' },
+            { id: 'WEBSITE', label: 'Website Store Only' },
+            { id: 'WHATSAPP', label: 'WhatsApp Billing Only' },
+          ].map((ch) => (
+            <button
+              key={ch.id || 'all'}
               type="button"
-              onClick={() => setPeriod(p.id)}
-              className={`px-3 py-1.5 rounded font-semibold cursor-pointer transition-colors ${
-                period === p.id
-                  ? 'bg-[#641B32] text-white'
+              onClick={() => setChannelFilter(ch.id)}
+              className={`px-3 py-1 rounded font-semibold cursor-pointer transition-colors ${
+                channelFilter === ch.id
+                  ? ch.id === 'WHATSAPP'
+                    ? 'bg-emerald-700 text-white'
+                    : ch.id === 'WEBSITE'
+                      ? 'bg-[#641B32] text-white'
+                      : 'bg-neutral-900 text-white'
                   : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
               }`}
             >
-              {p.label}
+              {ch.label}
             </button>
           ))}
         </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setPeriod('custom');
-            fetchReport('custom', startDateInput, endDateInput);
-          }}
-          className="flex flex-wrap items-center gap-2 text-xs"
-        >
-          <Calendar className="w-3.5 h-3.5 text-[#641B32]" />
-          <input
-            type="date"
-            value={startDateInput}
-            onChange={(e) => setStartDateInput(e.target.value)}
-            className="px-2 py-1 border border-neutral-300 rounded text-xs"
-          />
-          <span className="text-neutral-400">to</span>
-          <input
-            type="date"
-            value={endDateInput}
-            onChange={(e) => setEndDateInput(e.target.value)}
-            className="px-2 py-1 border border-neutral-300 rounded text-xs"
-          />
-          <button
-            type="submit"
-            className="px-3 py-1.5 rounded bg-neutral-900 hover:bg-black text-white font-semibold cursor-pointer"
-          >
-            Apply
-          </button>
-        </form>
       </div>
 
       {/* KPI Cards */}
@@ -524,13 +881,31 @@ export const ReportsManager = () => {
         </div>
 
         {/* TAB 1: Overview, Channel Split & Daily Trend */}
-        <div className={activeTab === 'overview' ? 'space-y-5' : 'hidden print:block space-y-5'}>
+        <div id="report-tab-overview" className={activeTab === 'overview' ? 'space-y-5' : 'hidden'}>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* P&L Accounting Statement */}
-            <div className="bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
-              <h3 className="font-heading font-bold text-sm text-[#292323]">
-                Profit & Loss (P&L) Summary
-              </h3>
+            <div id="report-pnl-sheet" className="bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
+              <ReportPrintBanner
+                title="Profit & Loss (P&L) Statement"
+                periodLabel={rangeInfo.label}
+                channelLabel={channelLabel}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-heading font-bold text-sm text-[#292323]">
+                  Profit & Loss (P&L) Summary
+                </h3>
+                <ReportCardActions
+                  disabled={loading || !report}
+                  onPrint={() => printReportElement('report-pnl-sheet', 'Swarada_PnL_Report')}
+                  onPdf={() => exportSingleReportPdf('pnl')}
+                  onXls={() =>
+                    exportJsonSheetsToXls(
+                      [{ name: 'P&L Summary', rows: buildPnlSummaryRows() }],
+                      `Swarada-PnL-Statement-${safeTag}.xls`
+                    )
+                  }
+                />
+              </div>
               <table className="w-full text-xs">
                 <tbody className="divide-y divide-neutral-100">
                   <tr>
@@ -576,11 +951,29 @@ export const ReportsManager = () => {
             </div>
 
             {/* Channel & Payment Collections */}
-            <div className="bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-4">
-              <h3 className="font-heading font-bold text-sm text-[#292323] flex items-center gap-2">
-                <CreditCard className="w-4 h-4 text-[#641B32]" />
-                <span>Sales Channel & Payment Breakdown</span>
-              </h3>
+            <div id="report-channel-sheet" className="bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-4">
+              <ReportPrintBanner
+                title="Sales Channel & Payment Collection Report"
+                periodLabel={rangeInfo.label}
+                channelLabel={channelLabel}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-heading font-bold text-sm text-[#292323] flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-[#641B32]" />
+                  <span>Sales Channel & Payment Breakdown</span>
+                </h3>
+                <ReportCardActions
+                  disabled={loading || !report}
+                  onPrint={() => printReportElement('report-channel-sheet', 'Swarada_Channel_Payment_Report')}
+                  onPdf={() => exportSingleReportPdf('channel')}
+                  onXls={() =>
+                    exportJsonSheetsToXls(
+                      buildChannelPaymentSheets(),
+                      `Swarada-Channel-Payments-${safeTag}.xls`
+                    )
+                  }
+                />
+              </div>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="p-3 rounded bg-[#FAF7F2] border border-amber-200">
                   <div className="text-[10px] uppercase font-bold text-neutral-500">Website Store</div>
@@ -618,10 +1011,28 @@ export const ReportsManager = () => {
           </div>
 
           {/* Daily Breakdown */}
-          <div className="bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
-            <h3 className="font-heading font-bold text-sm text-[#292323]">
-              Day-Wise Sales, Tax & Profit Summary
-            </h3>
+          <div id="report-daily-sheet" className="bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
+            <ReportPrintBanner
+              title="Day-Wise Sales, Tax & Profit Summary"
+              periodLabel={rangeInfo.label}
+              channelLabel={channelLabel}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-heading font-bold text-sm text-[#292323]">
+                Day-Wise Sales, Tax & Profit Summary
+              </h3>
+              <ReportCardActions
+                disabled={loading || !report}
+                onPrint={() => printReportElement('report-daily-sheet', 'Swarada_Daily_Sales_Report')}
+                onPdf={() => exportSingleReportPdf('daily')}
+                onXls={() =>
+                  exportJsonSheetsToXls(
+                    [{ name: 'Daily Sales & Profit', rows: buildDailyRows() }],
+                    `Swarada-Daily-Sales-Profit-${safeTag}.xls`
+                  )
+                }
+              />
+            </div>
             <div className="overflow-x-auto text-xs">
               <table className="w-full text-left">
                 <thead className="bg-neutral-900 text-white uppercase text-[10px] tracking-wider">
@@ -666,20 +1077,38 @@ export const ReportsManager = () => {
         </div>
 
         {/* TAB 2: Full Invoice / Order Register */}
-        <div className={activeTab === 'ledger' ? 'space-y-3' : 'hidden print:block space-y-3'}>
-          <div className="bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
+        <div className={activeTab === 'ledger' ? 'space-y-3' : 'hidden'}>
+          <div id="report-ledger-sheet" className="bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
+            <ReportPrintBanner
+              title={`Invoice / Order Accounting Register (${filteredLedger.length})`}
+              periodLabel={rangeInfo.label}
+              channelLabel={channelLabel}
+            />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-heading font-bold text-sm text-[#292323]">
                 Invoice / Order Accounting Register ({filteredLedger.length})
               </h3>
-              <div className="relative w-full sm:w-64 print-hidden">
-                <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={ledgerSearch}
-                  onChange={(e) => setLedgerSearch(e.target.value)}
-                  placeholder="Filter by invoice #, customer, state..."
-                  className="w-full pl-8 pr-3 py-1.5 border border-neutral-300 rounded text-xs focus:outline-none focus:border-[#641B32]"
+              <div className="flex flex-wrap items-center gap-2 print-hidden">
+                <div className="relative w-full sm:w-56">
+                  <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={ledgerSearch}
+                    onChange={(e) => setLedgerSearch(e.target.value)}
+                    placeholder="Filter by invoice #, customer, state..."
+                    className="w-full pl-8 pr-3 py-1.5 border border-neutral-300 rounded text-xs focus:outline-none focus:border-[#641B32]"
+                  />
+                </div>
+                <ReportCardActions
+                  disabled={loading || !report}
+                  onPrint={() => printReportElement('report-ledger-sheet', 'Swarada_Invoice_Register')}
+                  onPdf={() => exportSingleReportPdf('ledger')}
+                  onXls={() =>
+                    exportJsonSheetsToXls(
+                      [{ name: 'Invoice Register', rows: buildLedgerRows(filteredLedger) }],
+                      `Swarada-Invoice-Register-${safeTag}.xls`
+                    )
+                  }
                 />
               </div>
             </div>
@@ -746,15 +1175,33 @@ export const ReportsManager = () => {
         </div>
 
         {/* TAB 3: GST Tax Compliance Report */}
-        <div className={activeTab === 'gst' ? 'space-y-4' : 'hidden print:block space-y-4'}>
-          <div className="bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
-            <div>
-              <h3 className="font-heading font-bold text-sm text-[#292323]">
-                State-Wise GST Tax Register (Home State: Maharashtra)
-              </h3>
-              <p className="text-[11px] text-neutral-500">
-                Maharashtra deliveries split 50% CGST + 50% SGST; outside Maharashtra deliveries record 100% IGST.
-              </p>
+        <div className={activeTab === 'gst' ? 'space-y-4' : 'hidden'}>
+          <div id="report-gst-sheet" className="bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
+            <ReportPrintBanner
+              title="State-Wise GST Tax Register (CGST / SGST / IGST)"
+              periodLabel={rangeInfo.label}
+              channelLabel={channelLabel}
+            />
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="font-heading font-bold text-sm text-[#292323]">
+                  State-Wise GST Tax Register (Home State: Maharashtra)
+                </h3>
+                <p className="text-[11px] text-neutral-500">
+                  Maharashtra deliveries split 50% CGST + 50% SGST; outside Maharashtra deliveries record 100% IGST.
+                </p>
+              </div>
+              <ReportCardActions
+                disabled={loading || !report}
+                onPrint={() => printReportElement('report-gst-sheet', 'Swarada_GST_Tax_Report')}
+                onPdf={() => exportSingleReportPdf('gst')}
+                onXls={() =>
+                  exportJsonSheetsToXls(
+                    [{ name: 'GST By State', rows: buildGstRows() }],
+                    `Swarada-GST-Report-${safeTag}.xls`
+                  )
+                }
+              />
             </div>
             <div className="overflow-x-auto text-xs">
               <table className="w-full text-left">
@@ -808,11 +1255,29 @@ export const ReportsManager = () => {
         </div>
 
         {/* TAB 4: Product Profit & Category Breakdown */}
-        <div className={activeTab === 'profit' ? 'grid grid-cols-1 lg:grid-cols-12 gap-5' : 'hidden print:block space-y-5'}>
-          <div className="lg:col-span-8 bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
-            <h3 className="font-heading font-bold text-sm text-[#292323]">
-              Product-Wise Sales & Profitability
-            </h3>
+        <div id="report-tab-profit" className={activeTab === 'profit' ? 'grid grid-cols-1 lg:grid-cols-12 gap-5' : 'hidden'}>
+          <div id="report-product-profit-sheet" className="lg:col-span-8 bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
+            <ReportPrintBanner
+              title="Product-Wise Sales & Profitability Report"
+              periodLabel={rangeInfo.label}
+              channelLabel={channelLabel}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-heading font-bold text-sm text-[#292323]">
+                Product-Wise Sales & Profitability
+              </h3>
+              <ReportCardActions
+                disabled={loading || !report}
+                onPrint={() => printReportElement('report-product-profit-sheet', 'Swarada_Product_Profit_Report')}
+                onPdf={() => exportSingleReportPdf('productProfit')}
+                onXls={() =>
+                  exportJsonSheetsToXls(
+                    [{ name: 'Product Profitability', rows: buildProductProfitRows() }],
+                    `Swarada-Product-Profit-${safeTag}.xls`
+                  )
+                }
+              />
+            </div>
             <div className="overflow-x-auto text-xs">
               <table className="w-full text-left">
                 <thead className="bg-neutral-900 text-white uppercase text-[10px] tracking-wider">
@@ -850,10 +1315,28 @@ export const ReportsManager = () => {
             </div>
           </div>
 
-          <div className="lg:col-span-4 bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
-            <h3 className="font-heading font-bold text-sm text-[#292323]">
-              Sales by Saree Category
-            </h3>
+          <div id="report-category-sheet" className="lg:col-span-4 bg-white rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-3">
+            <ReportPrintBanner
+              title="Sales by Saree Category Report"
+              periodLabel={rangeInfo.label}
+              channelLabel={channelLabel}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-heading font-bold text-sm text-[#292323]">
+                Sales by Saree Category
+              </h3>
+              <ReportCardActions
+                disabled={loading || !report}
+                onPrint={() => printReportElement('report-category-sheet', 'Swarada_Category_Sales_Report')}
+                onPdf={() => exportSingleReportPdf('category')}
+                onXls={() =>
+                  exportJsonSheetsToXls(
+                    [{ name: 'Category Sales', rows: buildCategoryRows() }],
+                    `Swarada-Category-Sales-${safeTag}.xls`
+                  )
+                }
+              />
+            </div>
             <div className="overflow-x-auto text-xs">
               <table className="w-full text-left">
                 <thead className="bg-neutral-100 text-neutral-600 uppercase text-[10px] font-bold">

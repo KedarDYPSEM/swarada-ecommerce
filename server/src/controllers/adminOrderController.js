@@ -7,6 +7,7 @@ const listOrders = catchAsync(async (req, res) => {
     success: true,
     data: result.orders,
     pagination: result.pagination,
+    channelCounts: result.channelCounts,
   });
 });
 

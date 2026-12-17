@@ -28,20 +28,20 @@ const listOrders = async (query = {}) => {
   const limit = Math.min(200, Math.max(1, parseInt(query.limit, 10) || 15));
   const skip = (page - 1) * limit;
 
-  const where = {};
+  const baseWhere = {};
 
   if (query.status) {
-    where.status = query.status;
+    baseWhere.status = query.status;
   }
 
   const createdRange = resolveDateBounds(query);
   if (createdRange) {
-    where.createdAt = createdRange;
+    baseWhere.createdAt = createdRange;
   }
 
   if (query.search) {
     const term = query.search.trim();
-    where.OR = [
+    baseWhere.OR = [
       { orderNumber: { contains: term } },
       { shippingName: { contains: term } },
       { shippingPhone: { contains: term } },
@@ -50,10 +50,23 @@ const listOrders = async (query = {}) => {
   }
 
   if (query.paymentMethod) {
-    where.paymentMethod = query.paymentMethod;
+    baseWhere.paymentMethod = query.paymentMethod;
   }
 
-  const [orders, totalCount] = await Promise.all([
+  const channel = String(query.channel || '').trim().toUpperCase();
+  const where = { ...baseWhere };
+  if (channel === 'WHATSAPP') {
+    where.AND = [...(where.AND || []), { orderNumber: { startsWith: 'SW-WA-' } }];
+  } else if (channel === 'WEBSITE') {
+    where.AND = [...(where.AND || []), { NOT: { orderNumber: { startsWith: 'SW-WA-' } } }];
+  }
+
+  const whatsappCountWhere = {
+    ...baseWhere,
+    AND: [...(baseWhere.AND || []), { orderNumber: { startsWith: 'SW-WA-' } }],
+  };
+
+  const [orders, totalCount, allChannelTotal, whatsappChannelTotal] = await Promise.all([
     prisma.order.findMany({
       where,
       skip,
@@ -78,10 +91,17 @@ const listOrders = async (query = {}) => {
       },
     }),
     prisma.order.count({ where }),
+    prisma.order.count({ where: baseWhere }),
+    prisma.order.count({ where: whatsappCountWhere }),
   ]);
 
   return {
     orders,
+    channelCounts: {
+      all: allChannelTotal,
+      whatsapp: whatsappChannelTotal,
+      website: Math.max(0, allChannelTotal - whatsappChannelTotal),
+    },
     pagination: {
       total: totalCount,
       page,

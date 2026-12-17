@@ -14,11 +14,20 @@ import {
   Printer,
   Trash2,
   Calendar,
+  Globe,
+  MessageCircle,
+  Layers,
 } from 'lucide-react';
 import { formatPrice } from '../../lib/utils';
 import { Button } from '../../components/ui/Button';
 import adminService from '../../services/adminService';
 import BatchLabelPrintModal from '../components/BatchLabelPrintModal';
+
+const CHANNEL_TABS = [
+  { id: 'WEBSITE', label: 'Website Orders', icon: Globe },
+  { id: 'WHATSAPP', label: 'WhatsApp Billing Orders', icon: MessageCircle },
+  { id: '', label: 'All Orders', icon: Layers },
+];
 
 const STATUS_TABS = [
   { label: 'All Orders', value: '' },
@@ -34,8 +43,10 @@ export const OrderList = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [orders, setOrders] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [channelCounts, setChannelCounts] = useState({ all: 0, website: 0, whatsapp: 0 });
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState(searchParams.get('search') || '');
+  const activeChannel = searchParams.get('channel') || '';
   const activeStatus = searchParams.get('status') || '';
   const activeDateFilter = searchParams.get('dateFilter') || '';
   const activeDate = searchParams.get('date') || '';
@@ -49,6 +60,7 @@ export const OrderList = () => {
       const params = {
         page,
         limit: activeDateFilter || activeDate ? 200 : 15,
+        channel: activeChannel || undefined,
         status: searchParams.get('status') || undefined,
         search: searchParams.get('search') || undefined,
         paymentMethod: searchParams.get('paymentMethod') || undefined,
@@ -60,6 +72,7 @@ export const OrderList = () => {
       if (res && res.data) {
         setOrders(res.data);
         setPagination(res.pagination);
+        if (res.channelCounts) setChannelCounts(res.channelCounts);
         setSelectedOrderIds([]);
       }
     } catch (err) {
@@ -101,6 +114,14 @@ export const OrderList = () => {
   useEffect(() => {
     fetchOrders();
   }, [searchParams]);
+
+  const handleChannelTabClick = (channel) => {
+    const newParams = new URLSearchParams(searchParams);
+    if (channel) newParams.set('channel', channel);
+    else newParams.delete('channel');
+    newParams.set('page', '1');
+    setSearchParams(newParams);
+  };
 
   const handleStatusTabClick = (status) => {
     const newParams = new URLSearchParams(searchParams);
@@ -153,6 +174,67 @@ export const OrderList = () => {
             Process incoming saree orders, assign courier AWB tracking, print packing slips
           </p>
         </div>
+      </div>
+
+      {/* Channel Switcher: Website vs WhatsApp Billing vs All */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        {CHANNEL_TABS.map((ch) => {
+          const Icon = ch.icon;
+          const isSelected = activeChannel === ch.id;
+          const count =
+            ch.id === 'WEBSITE'
+              ? channelCounts.website
+              : ch.id === 'WHATSAPP'
+                ? channelCounts.whatsapp
+                : channelCounts.all;
+          return (
+            <button
+              key={ch.id || 'all'}
+              type="button"
+              onClick={() => handleChannelTabClick(ch.id)}
+              className={`flex items-center justify-between px-4 py-3 rounded-lg border text-left transition-all cursor-pointer ${
+                isSelected
+                  ? ch.id === 'WHATSAPP'
+                    ? 'bg-emerald-700 border-emerald-700 text-white shadow-sm'
+                    : ch.id === 'WEBSITE'
+                      ? 'bg-[#641B32] border-[#641B32] text-white shadow-sm'
+                      : 'bg-neutral-900 border-neutral-900 text-white shadow-sm'
+                  : 'bg-white border-neutral-200 text-neutral-800 hover:border-[#641B32]/50 hover:bg-neutral-50'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <Icon
+                  className={`w-4 h-4 ${
+                    isSelected
+                      ? 'text-white'
+                      : ch.id === 'WHATSAPP'
+                        ? 'text-emerald-700'
+                        : ch.id === 'WEBSITE'
+                          ? 'text-[#641B32]'
+                          : 'text-neutral-600'
+                  }`}
+                />
+                <div>
+                  <div className="text-xs font-bold">{ch.label}</div>
+                  <div className={`text-[10px] ${isSelected ? 'text-white/80' : 'text-neutral-500'}`}>
+                    {ch.id === 'WEBSITE'
+                      ? 'Online storefront checkouts'
+                      : ch.id === 'WHATSAPP'
+                        ? 'Custom WhatsApp desk bills'
+                        : 'Combined website & WhatsApp'}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                  isSelected ? 'bg-white/20 text-white' : 'bg-neutral-100 text-neutral-800'
+                }`}
+              >
+                {count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Filter Tabs by Status */}
@@ -310,8 +392,19 @@ export const OrderList = () => {
                         />
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-mono font-bold text-[#641B32]">
-                          {order.orderNumber}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-bold text-[#641B32]">
+                            {order.orderNumber}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                              String(order.orderNumber || '').startsWith('SW-WA-')
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                            }`}
+                          >
+                            {String(order.orderNumber || '').startsWith('SW-WA-') ? 'WhatsApp' : 'Website'}
+                          </span>
                         </div>
                         <div className="text-[10px] text-neutral-400 mt-0.5">{dateStr}</div>
                       </td>
