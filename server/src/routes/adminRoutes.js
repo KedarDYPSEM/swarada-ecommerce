@@ -93,6 +93,7 @@ router.patch('/billing/upi-events/:eventId/status', adminBilling.setUpiEventStat
 // Dispatch Center (Barcode Scanner -> Mark Dispatched)
 router.get('/dispatch/summary', adminBilling.getDispatchSummary);
 router.post('/dispatch/scan', adminBilling.scanDispatchBarcode);
+router.patch('/dispatch/:id/weight', adminBilling.updateDispatchWeight);
 router.post('/dispatch/:id/undo', adminBilling.undoDispatchScan);
 
 module.exports = router;

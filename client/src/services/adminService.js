@@ -286,12 +286,16 @@ const adminService = {
   },
 
   // Dispatch Center
-  getDispatchSummary: async () => {
-    const res = await api.get('/admin/dispatch/summary');
+  getDispatchSummary: async (params = {}) => {
+    const res = await api.get('/admin/dispatch/summary', { params });
     return res.data;
   },
-  scanDispatchBarcode: async (code) => {
-    const res = await api.post('/admin/dispatch/scan', { code });
+  scanDispatchBarcode: async (code, weightKg = null) => {
+    const res = await api.post('/admin/dispatch/scan', { code, weightKg });
+    return res.data;
+  },
+  updateDispatchWeight: async (id, weightKg) => {
+    const res = await api.patch(`/admin/dispatch/${id}/weight`, { weightKg });
     return res.data;
   },
   undoDispatchScan: async (id) => {

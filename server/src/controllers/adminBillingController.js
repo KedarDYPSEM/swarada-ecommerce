@@ -71,16 +71,28 @@ const cleanupExpiredPhotos = catchAsync(async (req, res) => {
 });
 
 const getDispatchSummary = catchAsync(async (req, res) => {
-  const summary = await adminBillingService.getDispatchSummary();
+  const summary = await adminBillingService.getDispatchSummary(req.query);
   res.json({ success: true, data: summary });
 });
 
 const scanDispatchBarcode = catchAsync(async (req, res) => {
-  const result = await adminBillingService.scanDispatchBarcode(req.body?.code || req.body?.orderNumber);
+  const result = await adminBillingService.scanDispatchBarcode(
+    req.body?.code || req.body?.orderNumber,
+    req.body?.weightKg
+  );
   res.json({
     success: true,
     message: result.message,
     data: result,
+  });
+});
+
+const updateDispatchWeight = catchAsync(async (req, res) => {
+  const order = await adminBillingService.updateDispatchWeight(req.params.id, req.body?.weightKg);
+  res.json({
+    success: true,
+    message: `Weight saved for parcel #${order.orderNumber}`,
+    data: order,
   });
 });
 
@@ -130,6 +142,7 @@ module.exports = {
   cleanupExpiredPhotos,
   getDispatchSummary,
   scanDispatchBarcode,
+  updateDispatchWeight,
   undoDispatchScan,
   listUpiEvents,
   regenerateUpiToken,

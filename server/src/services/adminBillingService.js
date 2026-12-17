@@ -1239,12 +1239,17 @@ const cleanupExpiredWhatsAppBillPhotos = async (retentionDays = 50) => {
 };
 
 /**
- * Dispatch Center: list parcels ready for dispatch and parcels dispatched today (IST)
+ * Dispatch Center: list parcels ready for dispatch and parcels dispatched for a date (default today IST)
  */
-const getDispatchSummary = async () => {
-  const todayStr = getIstDateString(0);
-  const startOfToday = new Date(`${todayStr}T00:00:00+05:30`);
-  const endOfToday = new Date(`${todayStr}T23:59:59.999+05:30`);
+const getDispatchSummary = async (query = {}) => {
+  let targetDay = getIstDateString(0);
+  if (query?.dateFilter === 'yesterday') targetDay = getIstDateString(-1);
+  else if (query?.date && /^\d{4}-\d{2}-\d{2}$/.test(String(query.date).trim())) {
+    targetDay = String(query.date).trim();
+  }
+
+  const startOfDay = new Date(`${targetDay}T00:00:00+05:30`);
+  const endOfDay = new Date(`${targetDay}T23:59:59.999+05:30`);
 
   const includeRelations = {
     items: {
@@ -1269,26 +1274,36 @@ const getDispatchSummary = async () => {
     prisma.order.findMany({
       where: {
         status: { in: ['SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED'] },
-        shippedAt: { gte: startOfToday, lte: endOfToday },
+        shippedAt: { gte: startOfDay, lte: endOfDay },
       },
-      take: 250,
+      take: 300,
       orderBy: { shippedAt: 'desc' },
       include: includeRelations,
     }),
   ]);
 
+  const totalWeightKg = +dispatchedToday
+    .reduce((sum, ord) => sum + (parseFloat(ord.shipment?.weight || 0) || 0), 0)
+    .toFixed(2);
+  const totalAmount = +dispatchedToday
+    .reduce((sum, ord) => sum + (parseFloat(ord.totalAmount || 0) || 0), 0)
+    .toFixed(2);
+
   return {
+    date: targetDay,
     readyToDispatch,
     dispatchedToday,
     readyCount: readyToDispatch.length,
     dispatchedTodayCount: dispatchedToday.length,
+    totalWeightKg,
+    totalAmount,
   };
 };
 
 /**
- * Scan a parcel barcode (orderNumber) and mark it as Dispatched (SHIPPED)
+ * Scan a parcel barcode (orderNumber), optionally save weight (kg), and mark it as Dispatched (SHIPPED)
  */
-const scanDispatchBarcode = async (rawCode = '') => {
+const scanDispatchBarcode = async (rawCode = '', rawWeightKg = null) => {
   const cleanCode = String(rawCode || '')
     .trim()
     .replace(/^#/, '')
@@ -1297,6 +1312,13 @@ const scanDispatchBarcode = async (rawCode = '') => {
   if (!cleanCode) {
     throw new AppError('Please scan or enter a parcel barcode.', 400);
   }
+
+  const hasWeight =
+    rawWeightKg !== null &&
+    rawWeightKg !== undefined &&
+    String(rawWeightKg).trim() !== '' &&
+    Number.isFinite(parseFloat(rawWeightKg));
+  const parsedWeight = hasWeight ? Math.max(0, +parseFloat(rawWeightKg).toFixed(2)) : undefined;
 
   const includeRelations = {
     items: {
@@ -1336,10 +1358,31 @@ const scanDispatchBarcode = async (rawCode = '') => {
     order.status === 'OUT_FOR_DELIVERY' ||
     order.status === 'DELIVERED'
   ) {
+    // If weight was supplied on a re-scan, update Shipment.weight cleanly
+    if (parsedWeight !== undefined) {
+      await prisma.shipment.upsert({
+        where: { orderId: order.id },
+        update: { weight: parsedWeight },
+        create: {
+          orderId: order.id,
+          provider: 'Dispatch Center Scan',
+          trackingNumber: order.orderNumber,
+          status: 'IN_TRANSIT',
+          shippedAt: order.shippedAt || new Date(),
+          weight: parsedWeight,
+        },
+      });
+      order = await prisma.order.findUnique({
+        where: { id: order.id },
+        include: includeRelations,
+      });
+    }
     return {
       order,
       alreadyDispatched: true,
-      message: `Parcel #${order.orderNumber} was already marked dispatched.`,
+      message: `Parcel #${order.orderNumber} was already marked dispatched${
+        parsedWeight !== undefined ? ` (weight updated to ${parsedWeight} kg)` : ''
+      }.`,
     };
   }
 
@@ -1352,6 +1395,7 @@ const scanDispatchBarcode = async (rawCode = '') => {
         data: {
           status: 'IN_TRANSIT',
           shippedAt: existingShipment.shippedAt || now,
+          ...(parsedWeight !== undefined ? { weight: parsedWeight } : {}),
         },
       });
     } else {
@@ -1362,6 +1406,7 @@ const scanDispatchBarcode = async (rawCode = '') => {
           trackingNumber: order.orderNumber,
           status: 'IN_TRANSIT',
           shippedAt: now,
+          ...(parsedWeight !== undefined ? { weight: parsedWeight } : {}),
         },
       });
     }
@@ -1379,8 +1424,57 @@ const scanDispatchBarcode = async (rawCode = '') => {
   return {
     order: updatedOrder,
     alreadyDispatched: false,
-    message: `Parcel #${updatedOrder.orderNumber} marked as Dispatched!`,
+    message: `Parcel #${updatedOrder.orderNumber} marked as Dispatched${
+      parsedWeight !== undefined ? ` (${parsedWeight} kg)` : ''
+    }!`,
   };
+};
+
+/**
+ * Add or update parcel weight (in kg) on any dispatched / packed order
+ */
+const updateDispatchWeight = async (orderIdRaw, rawWeightKg) => {
+  const orderId = parseInt(orderIdRaw, 10);
+  if (!orderId) throw new AppError('Invalid order ID.', 400);
+
+  const parsed = parseFloat(rawWeightKg);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new AppError('Please enter a valid parcel weight.', 400);
+  }
+  const weightVal = +parsed.toFixed(2);
+
+  const existing = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, orderNumber: true, shippedAt: true },
+  });
+  if (!existing) throw new AppError('Order not found.', 404);
+
+  await prisma.shipment.upsert({
+    where: { orderId },
+    update: { weight: weightVal },
+    create: {
+      orderId,
+      provider: 'Dispatch Center Scan',
+      trackingNumber: existing.orderNumber,
+      status: existing.shippedAt ? 'IN_TRANSIT' : 'LABEL_CREATED',
+      shippedAt: existing.shippedAt,
+      weight: weightVal,
+    },
+  });
+
+  return prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      items: {
+        include: {
+          product: { include: { images: true, variants: true } },
+          variant: true,
+        },
+      },
+      shipment: true,
+      payments: true,
+    },
+  });
 };
 
 /**
@@ -1437,5 +1531,6 @@ module.exports = {
   cleanupExpiredWhatsAppBillPhotos,
   getDispatchSummary,
   scanDispatchBarcode,
+  updateDispatchWeight,
   undoDispatchScan,
 };
