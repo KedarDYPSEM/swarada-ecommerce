@@ -1238,6 +1238,192 @@ const cleanupExpiredWhatsAppBillPhotos = async (retentionDays = 50) => {
   return { cleanedOrders, deletedFiles, freedBytes };
 };
 
+/**
+ * Dispatch Center: list parcels ready for dispatch and parcels dispatched today (IST)
+ */
+const getDispatchSummary = async () => {
+  const todayStr = getIstDateString(0);
+  const startOfToday = new Date(`${todayStr}T00:00:00+05:30`);
+  const endOfToday = new Date(`${todayStr}T23:59:59.999+05:30`);
+
+  const includeRelations = {
+    items: {
+      include: {
+        product: { include: { images: true, variants: true } },
+        variant: true,
+      },
+    },
+    shipment: true,
+    payments: true,
+  };
+
+  const [readyToDispatch, dispatchedToday] = await Promise.all([
+    prisma.order.findMany({
+      where: {
+        status: { in: ['CONFIRMED', 'PROCESSING', 'PACKED'] },
+      },
+      take: 250,
+      orderBy: { createdAt: 'desc' },
+      include: includeRelations,
+    }),
+    prisma.order.findMany({
+      where: {
+        status: { in: ['SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED'] },
+        shippedAt: { gte: startOfToday, lte: endOfToday },
+      },
+      take: 250,
+      orderBy: { shippedAt: 'desc' },
+      include: includeRelations,
+    }),
+  ]);
+
+  return {
+    readyToDispatch,
+    dispatchedToday,
+    readyCount: readyToDispatch.length,
+    dispatchedTodayCount: dispatchedToday.length,
+  };
+};
+
+/**
+ * Scan a parcel barcode (orderNumber) and mark it as Dispatched (SHIPPED)
+ */
+const scanDispatchBarcode = async (rawCode = '') => {
+  const cleanCode = String(rawCode || '')
+    .trim()
+    .replace(/^#/, '')
+    .trim();
+
+  if (!cleanCode) {
+    throw new AppError('Please scan or enter a parcel barcode.', 400);
+  }
+
+  const includeRelations = {
+    items: {
+      include: {
+        product: { include: { images: true, variants: true } },
+        variant: true,
+      },
+    },
+    shipment: true,
+    payments: true,
+  };
+
+  let order = await prisma.order.findFirst({
+    where: { orderNumber: cleanCode },
+    include: includeRelations,
+  });
+  if (!order) {
+    order = await prisma.order.findFirst({
+      where: { orderNumber: cleanCode.toUpperCase() },
+      include: includeRelations,
+    });
+  }
+
+  if (!order) {
+    throw new AppError(`No parcel / order found for barcode "${cleanCode}".`, 404);
+  }
+
+  if (order.status === 'CANCELLED' || order.status === 'REFUNDED') {
+    throw new AppError(
+      `Parcel #${order.orderNumber} is ${order.status} and cannot be dispatched.`,
+      400
+    );
+  }
+
+  if (
+    order.status === 'SHIPPED' ||
+    order.status === 'OUT_FOR_DELIVERY' ||
+    order.status === 'DELIVERED'
+  ) {
+    return {
+      order,
+      alreadyDispatched: true,
+      message: `Parcel #${order.orderNumber} was already marked dispatched.`,
+    };
+  }
+
+  const now = new Date();
+  const updatedOrder = await prisma.$transaction(async (tx) => {
+    const existingShipment = await tx.shipment.findUnique({ where: { orderId: order.id } });
+    if (existingShipment) {
+      await tx.shipment.update({
+        where: { orderId: order.id },
+        data: {
+          status: 'IN_TRANSIT',
+          shippedAt: existingShipment.shippedAt || now,
+        },
+      });
+    } else {
+      await tx.shipment.create({
+        data: {
+          orderId: order.id,
+          provider: 'Dispatch Center Scan',
+          trackingNumber: order.orderNumber,
+          status: 'IN_TRANSIT',
+          shippedAt: now,
+        },
+      });
+    }
+
+    return tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: 'SHIPPED',
+        shippedAt: now,
+      },
+      include: includeRelations,
+    });
+  });
+
+  return {
+    order: updatedOrder,
+    alreadyDispatched: false,
+    message: `Parcel #${updatedOrder.orderNumber} marked as Dispatched!`,
+  };
+};
+
+/**
+ * Revert a dispatched parcel back to CONFIRMED (undo accidental scan)
+ */
+const undoDispatchScan = async (orderIdRaw) => {
+  const orderId = parseInt(orderIdRaw, 10);
+  if (!orderId) throw new AppError('Invalid order ID.', 400);
+
+  const existing = await prisma.order.findUnique({ where: { id: orderId } });
+  if (!existing) throw new AppError('Order not found.', 404);
+
+  return prisma.$transaction(async (tx) => {
+    const ship = await tx.shipment.findUnique({ where: { orderId } });
+    if (ship) {
+      await tx.shipment.update({
+        where: { orderId },
+        data: {
+          status: 'LABEL_CREATED',
+          shippedAt: null,
+        },
+      });
+    }
+    return tx.order.update({
+      where: { id: orderId },
+      data: {
+        status: 'CONFIRMED',
+        shippedAt: null,
+      },
+      include: {
+        items: {
+          include: {
+            product: { include: { images: true, variants: true } },
+            variant: true,
+          },
+        },
+        shipment: true,
+        payments: true,
+      },
+    });
+  });
+};
+
 module.exports = {
   listContacts,
   importContacts,
@@ -1249,4 +1435,7 @@ module.exports = {
   listWhatsAppOrders,
   markLabelsPrinted,
   cleanupExpiredWhatsAppBillPhotos,
+  getDispatchSummary,
+  scanDispatchBarcode,
+  undoDispatchScan,
 };

@@ -90,4 +90,9 @@ router.post('/billing/upi-events/regenerate-token', adminBilling.regenerateUpiTo
 router.post('/billing/upi-events/:eventId/link', adminBilling.linkUpiEvent);
 router.patch('/billing/upi-events/:eventId/status', adminBilling.setUpiEventStatus);
 
+// Dispatch Center (Barcode Scanner -> Mark Dispatched)
+router.get('/dispatch/summary', adminBilling.getDispatchSummary);
+router.post('/dispatch/scan', adminBilling.scanDispatchBarcode);
+router.post('/dispatch/:id/undo', adminBilling.undoDispatchScan);
+
 module.exports = router;

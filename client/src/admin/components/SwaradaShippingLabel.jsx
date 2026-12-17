@@ -1,6 +1,46 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import JsBarcode from 'jsbarcode';
 import { getProductCoverImage, DEFAULT_PRODUCT_IMAGE } from '../../lib/utils';
-import { parseWhatsAppMeta, combineAddressLines } from '../billing/billingUtils';
+import { parseWhatsAppMeta } from '../billing/billingUtils';
+
+const OrderBarcodeSvg = ({ value }) => {
+  const svgRef = useRef(null);
+  const cleanCode = String(value || '').replace(/^#/, '').trim();
+
+  useEffect(() => {
+    if (!svgRef.current || !cleanCode) return;
+    try {
+      JsBarcode(svgRef.current, cleanCode, {
+        format: 'CODE128',
+        displayValue: false,
+        lineColor: '#000000',
+        background: '#FFFFFF',
+        width: 2,
+        height: 58,
+        margin: 6,
+      });
+      svgRef.current.removeAttribute('width');
+      svgRef.current.removeAttribute('height');
+      svgRef.current.setAttribute('preserveAspectRatio', 'none');
+      svgRef.current.setAttribute('shape-rendering', 'crispEdges');
+    } catch (e) {
+      // Fallback safely if code has unsupported chars
+    }
+  }, [cleanCode]);
+
+  if (!cleanCode) return null;
+  return (
+    <div className="w-full h-full flex flex-col items-center justify-center bg-white">
+      <svg ref={svgRef} className="w-full flex-1 min-h-0 block" />
+      <span
+        className="font-mono font-bold text-black leading-none tracking-tight block truncate max-w-full"
+        style={{ fontSize: '1.25cqw', marginTop: '0.25cqw' }}
+      >
+        {cleanCode}
+      </span>
+    </div>
+  );
+};
 
 export const printPrintableElement = (elementId) => {
   const labelEl = document.getElementById(elementId);
@@ -48,47 +88,65 @@ export const resolveOrderItemImage = (item, idx, waMeta) => {
   return item?.productImage || DEFAULT_PRODUCT_IMAGE;
 };
 
-const getDynamicLabelTypography = (order, addrLines, itemCount) => {
-  const nameLen = String(order.shippingName || '').length;
-  const streetChars = addrLines.reduce((sum, l) => sum + l.length, 0);
-  const fullTextLen =
-    nameLen +
-    streetChars +
-    String(order.shippingCity || '').length +
-    String(order.shippingState || '').length +
-    String(order.shippingPincode || '').length +
-    String(order.shippingPhone || '').length;
+const buildFullWidthStreetText = (order) => {
+  const parts = [
+    order.shippingAddressLine1 || order.shippingAddress1 || '',
+    order.shippingAddressLine2 || order.shippingAddress2 || '',
+    order.shippingLandmark ? `Landmark: ${order.shippingLandmark}` : '',
+  ]
+    .map((p) => String(p || '').trim())
+    .filter(Boolean);
+  if (parts.length === 0) return '';
+  // Flatten soft line breaks into clean comma-separated text so the To address spans full width edge-to-edge
+  return parts
+    .join(', ')
+    .replace(/\s*\n+\s*/g, ', ')
+    .replace(/,\s*,+/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+};
 
-  // Estimate extra wrapped lines if any field itself exceeds ~34 chars
-  const extraWrapLines =
-    (nameLen > 24 ? 1 : 0) +
-    addrLines.reduce((acc, l) => acc + Math.max(0, Math.ceil(l.length / 36) - 1), 0);
-  const lineCount = addrLines.length + 4 + extraWrapLines; // To, Name, street lines, City/State/Pin, Mobile
+const getDynamicLabelTypography = (order, streetText, itemCount) => {
+  const nameText = String(order.shippingName || '').trim();
+  const cityLine = `${order.shippingCity || ''}, ${order.shippingState || ''} ${order.shippingPincode || ''}`.trim();
+  const phoneLine = `Mobile: ${order.shippingPhone || ''}`;
+
+  const totalChars = nameText.length + streetText.length + cityLine.length + phoneLine.length;
+
+  // Estimate visual lines across full 93.6cqw width at larger font (~32-44 chars per line)
+  const charsPerLine = totalChars <= 145 ? 32 : totalChars <= 220 ? 38 : 44;
+  const estLines =
+    1 + // To,
+    Math.max(1, Math.ceil(nameText.length / 28)) +
+    Math.max(1, Math.ceil(streetText.length / charsPerLine)) +
+    Math.max(1, Math.ceil(cityLine.length / charsPerLine)) +
+    1; // Mobile
+
   const itemRows = itemCount === 0 ? 0 : itemCount > 5 ? 2 : 1;
 
-  // Base thumbnail sizing sized to generously fill the ~91.6cqw row width
-  let thumbWidth = '20cqw';
+  // Base thumbnail sizing sized to generously fill the ~93.6cqw row width
+  let thumbWidth = '20.5cqw';
   let thumbHeight = '22.5cqw';
   let captionSize = '2.05cqw';
 
   if (itemCount === 1) {
     thumbWidth = '24cqw';
-    thumbHeight = '26.5cqw';
+    thumbHeight = '26cqw';
     captionSize = '2.3cqw';
   } else if (itemCount === 2) {
     thumbWidth = '23cqw';
-    thumbHeight = '25.5cqw';
+    thumbHeight = '25cqw';
     captionSize = '2.2cqw';
   } else if (itemCount === 3) {
-    thumbWidth = '21.5cqw';
+    thumbWidth = '22cqw';
     thumbHeight = '24cqw';
     captionSize = '2.15cqw';
   } else if (itemCount === 4) {
-    thumbWidth = '20cqw';
+    thumbWidth = '20.5cqw';
     thumbHeight = '22.5cqw';
     captionSize = '2.05cqw';
   } else if (itemCount === 5) {
-    thumbWidth = '16.6cqw';
+    thumbWidth = '17cqw';
     thumbHeight = '19cqw';
     captionSize = '1.8cqw';
   } else if (itemCount >= 6) {
@@ -97,83 +155,82 @@ const getDynamicLabelTypography = (order, addrLines, itemCount) => {
     captionSize = '1.55cqw';
   }
 
-  // Scale text cleanly against remaining height (~65.5cqw total box height)
+  // No photos -> huge address filling the whole box
   if (itemRows === 0) {
-    if (lineCount <= 7 && fullTextLen <= 140) {
+    if (estLines <= 7 && totalChars <= 160) {
       return {
-        toSize: '4.0cqw',
-        nameSize: '4.6cqw',
-        bodySize: '4.1cqw',
-        metaSize: '4.15cqw',
-        lineHeight: '1.22',
+        toSize: '4.3cqw',
+        nameSize: '5.2cqw',
+        bodySize: '4.5cqw',
+        metaSize: '4.5cqw',
+        lineHeight: '1.2',
         thumbWidth,
         thumbHeight,
         captionSize,
       };
     }
     return {
-      toSize: '3.2cqw',
-      nameSize: '3.65cqw',
-      bodySize: '3.25cqw',
-      metaSize: '3.35cqw',
-      lineHeight: '1.18',
+      toSize: '3.5cqw',
+      nameSize: '4.1cqw',
+      bodySize: '3.6cqw',
+      metaSize: '3.65cqw',
+      lineHeight: '1.16',
       thumbWidth,
       thumbHeight,
       captionSize,
     };
   }
 
-  // Short address (up to 6 total lines) -> very bold & large address + big photos
-  if (lineCount <= 6 && fullTextLen <= 130 && itemRows === 1) {
+  // Short/medium address flowing edge-to-edge (<= 7 visual lines) -> huge readable typography
+  if (estLines <= 7 && totalChars <= 175 && itemRows === 1) {
     return {
-      toSize: '3.65cqw',
-      nameSize: '4.2cqw',
-      bodySize: '3.75cqw',
-      metaSize: '3.8cqw',
-      lineHeight: '1.2',
+      toSize: '3.8cqw',
+      nameSize: '4.65cqw',
+      bodySize: '4.05cqw',
+      metaSize: '4.1cqw',
+      lineHeight: '1.16',
       thumbWidth,
-      thumbHeight,
+      thumbHeight: itemCount <= 4 ? '21.5cqw' : '18.5cqw',
       captionSize,
     };
   }
 
-  // Standard 7-9 line address (e.g. 3-5 street lines + up to 5 photos side by side)
-  if (lineCount <= 9 && fullTextLen <= 190 && itemRows === 1) {
+  // Longer address (8-9 lines) -> still large & bold across full horizontal width
+  if (estLines <= 9 && totalChars <= 245 && itemRows === 1) {
     return {
       toSize: '3.3cqw',
-      nameSize: '3.8cqw',
-      bodySize: '3.4cqw',
-      metaSize: '3.45cqw',
-      lineHeight: '1.17',
+      nameSize: '3.95cqw',
+      bodySize: '3.5cqw',
+      metaSize: '3.55cqw',
+      lineHeight: '1.14',
       thumbWidth,
-      thumbHeight: itemCount <= 4 ? '22.5cqw' : '19cqw',
+      thumbHeight: itemCount <= 4 ? '19cqw' : '16.5cqw',
       captionSize,
     };
   }
 
-  // Long address (10-11 lines) or 2 rows of photos
-  if (lineCount <= 11 && fullTextLen <= 250) {
+  // Extra long address or 2 rows of product photos
+  if (estLines <= 11 && totalChars <= 310) {
     return {
       toSize: '2.8cqw',
-      nameSize: '3.2cqw',
-      bodySize: '2.85cqw',
-      metaSize: '2.95cqw',
-      lineHeight: '1.15',
+      nameSize: '3.3cqw',
+      bodySize: '2.95cqw',
+      metaSize: '3.0cqw',
+      lineHeight: '1.13',
       thumbWidth,
-      thumbHeight: itemRows === 2 ? '11.2cqw' : '17.5cqw',
-      captionSize: itemRows === 2 ? '1.45cqw' : '1.8cqw',
+      thumbHeight: itemRows === 2 ? '11cqw' : '15.5cqw',
+      captionSize: itemRows === 2 ? '1.45cqw' : '1.75cqw',
     };
   }
 
-  // Very long multi-line address -> keep readable while fitting everything cleanly
   return {
-    toSize: '2.35cqw',
-    nameSize: '2.65cqw',
-    bodySize: '2.35cqw',
-    metaSize: '2.45cqw',
-    lineHeight: '1.13',
+    toSize: '2.4cqw',
+    nameSize: '2.8cqw',
+    bodySize: '2.45cqw',
+    metaSize: '2.5cqw',
+    lineHeight: '1.11',
     thumbWidth,
-    thumbHeight: itemRows === 2 ? '9.8cqw' : '14.5cqw',
+    thumbHeight: itemRows === 2 ? '9.8cqw' : '13.5cqw',
     captionSize: '1.45cqw',
   };
 };
@@ -182,8 +239,8 @@ export const SwaradaShippingLabel = ({ order, id = 'shipping-label-printable' })
   if (!order) return null;
   const { meta: waMeta } = parseWhatsAppMeta(order.adminNotes);
   const itemCount = order.items?.length || 0;
-  const addressLines = combineAddressLines(order, 40);
-  const typo = getDynamicLabelTypography(order, addressLines, itemCount);
+  const fullStreetText = buildFullWidthStreetText(order);
+  const typo = getDynamicLabelTypography(order, fullStreetText, itemCount);
   const thumbWidth = typo.thumbWidth;
   const thumbHeight = typo.thumbHeight;
   const captionSize = typo.captionSize;
@@ -201,17 +258,12 @@ export const SwaradaShippingLabel = ({ order, id = 'shipping-label-printable' })
         className="w-full h-full object-fill block"
       />
 
-      {/* Order Number printed directly below "Order No:" */}
+      {/* Code 128 Parcel Barcode replacing Order Number box */}
       <div
-        className="absolute flex items-center justify-center text-center overflow-hidden"
-        style={{ top: '3.4%', left: '51.2%', width: '21.4%', height: '4.4%', padding: '0 0.5cqw' }}
+        className="absolute bg-white flex items-center justify-center overflow-hidden"
+        style={{ top: '1.0%', left: '51.0%', width: '21.6%', height: '6.8%', padding: '0.35cqw 0.5cqw' }}
       >
-        <span
-          className="font-mono font-extrabold text-black leading-tight tracking-tight break-words"
-          style={{ fontSize: '1.85cqw' }}
-        >
-          #{order.orderNumber}
-        </span>
+        <OrderBarcodeSvg value={order.orderNumber} />
       </div>
 
       {/* Top-Right Box: COD Amount Badge if COD */}
@@ -230,29 +282,27 @@ export const SwaradaShippingLabel = ({ order, id = 'shipping-label-printable' })
         </div>
       )}
 
-      {/* Middle Blank Space: To Address + All Ordered Product Photos */}
+      {/* Middle Blank Space: Full-Width Enlarged To Address + Ordered Product Photos */}
       <div
         className="absolute flex flex-col justify-between overflow-hidden"
         style={{
-          top: '15.2%',
-          bottom: '39.0%',
-          left: '2.4%',
-          right: '2.4%',
-          padding: '1.8cqw 2.4cqw',
-          gap: '1.1cqw',
+          top: '15.1%',
+          bottom: '38.9%',
+          left: '1.8%',
+          right: '1.8%',
+          padding: '1.3cqw 1.6cqw',
+          gap: '0.9cqw',
         }}
       >
         <div
-          className="min-w-0 break-words text-black font-semibold"
+          className="w-full min-w-0 break-words text-black font-bold"
           style={{ fontSize: typo.bodySize, lineHeight: typo.lineHeight }}
         >
           <div className="font-bold" style={{ fontSize: typo.toSize }}>To,</div>
-          <div className="font-extrabold uppercase" style={{ fontSize: typo.nameSize }}>
+          <div className="font-black uppercase" style={{ fontSize: typo.nameSize }}>
             {order.shippingName}
           </div>
-          {addressLines.map((line, i) => (
-            <div key={i}>{line}</div>
-          ))}
+          {fullStreetText && <div>{fullStreetText}</div>}
           <div className="font-extrabold" style={{ fontSize: typo.metaSize }}>
             {order.shippingCity}, {order.shippingState} {order.shippingPincode}
           </div>

@@ -284,6 +284,20 @@ const adminService = {
     const res = await api.patch(`/admin/billing/upi-events/${eventId}/status`, { status });
     return res.data;
   },
+
+  // Dispatch Center
+  getDispatchSummary: async () => {
+    const res = await api.get('/admin/dispatch/summary');
+    return res.data;
+  },
+  scanDispatchBarcode: async (code) => {
+    const res = await api.post('/admin/dispatch/scan', { code });
+    return res.data;
+  },
+  undoDispatchScan: async (id) => {
+    const res = await api.post(`/admin/dispatch/${id}/undo`, {});
+    return res.data;
+  },
 };
 
 export const adminOrderService = adminService;

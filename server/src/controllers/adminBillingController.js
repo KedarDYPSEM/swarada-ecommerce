@@ -70,6 +70,29 @@ const cleanupExpiredPhotos = catchAsync(async (req, res) => {
   });
 });
 
+const getDispatchSummary = catchAsync(async (req, res) => {
+  const summary = await adminBillingService.getDispatchSummary();
+  res.json({ success: true, data: summary });
+});
+
+const scanDispatchBarcode = catchAsync(async (req, res) => {
+  const result = await adminBillingService.scanDispatchBarcode(req.body?.code || req.body?.orderNumber);
+  res.json({
+    success: true,
+    message: result.message,
+    data: result,
+  });
+});
+
+const undoDispatchScan = catchAsync(async (req, res) => {
+  const order = await adminBillingService.undoDispatchScan(req.params.id);
+  res.json({
+    success: true,
+    message: `Order #${order.orderNumber} reverted back to Ready to Dispatch`,
+    data: order,
+  });
+});
+
 const listUpiEvents = catchAsync(async (req, res) => {
   const result = await adminUpiService.listUpiEvents();
   res.json({ success: true, data: result });
@@ -105,6 +128,9 @@ module.exports = {
   lookupPincode,
   markLabelsPrinted,
   cleanupExpiredPhotos,
+  getDispatchSummary,
+  scanDispatchBarcode,
+  undoDispatchScan,
   listUpiEvents,
   regenerateUpiToken,
   linkUpiEvent,

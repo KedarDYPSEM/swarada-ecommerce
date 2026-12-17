@@ -26,6 +26,7 @@ import {
   Link2,
   Pencil,
   MapPin,
+  ScanBarcode,
 } from 'lucide-react';
 import adminService from '../../services/adminService';
 import { formatPrice, getProductCoverImage, DEFAULT_PRODUCT_IMAGE } from '../../lib/utils';
@@ -956,6 +957,13 @@ export const WhatsAppBilling = () => {
               </span>
             )}
           </button>
+          <Link
+            to="/admin/dispatch"
+            className="inline-flex items-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white hover:bg-neutral-50 rounded text-xs font-semibold text-neutral-700"
+          >
+            <ScanBarcode className="w-4 h-4 text-[#641B32]" />
+            <span>Dispatch Center</span>
+          </Link>
           <Link
             to="/admin/orders?status=CONFIRMED"
             className="inline-flex items-center gap-1.5 px-3 py-2 border border-neutral-300 bg-white hover:bg-neutral-50 rounded text-xs font-semibold text-neutral-700"
