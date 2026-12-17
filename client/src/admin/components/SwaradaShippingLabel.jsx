@@ -49,66 +49,132 @@ export const resolveOrderItemImage = (item, idx, waMeta) => {
 };
 
 const getDynamicLabelTypography = (order, addrLines, itemCount) => {
+  const nameLen = String(order.shippingName || '').length;
   const streetChars = addrLines.reduce((sum, l) => sum + l.length, 0);
   const fullTextLen =
-    String(order.shippingName || '').length +
+    nameLen +
     streetChars +
     String(order.shippingCity || '').length +
     String(order.shippingState || '').length +
     String(order.shippingPincode || '').length +
     String(order.shippingPhone || '').length;
 
-  const lineCount = addrLines.length + 4; // To, Name, Street lines, City/State/Pin, Mobile
+  // Estimate extra wrapped lines if any field itself exceeds ~34 chars
+  const extraWrapLines =
+    (nameLen > 24 ? 1 : 0) +
+    addrLines.reduce((acc, l) => acc + Math.max(0, Math.ceil(l.length / 36) - 1), 0);
+  const lineCount = addrLines.length + 4 + extraWrapLines; // To, Name, street lines, City/State/Pin, Mobile
   const itemRows = itemCount === 0 ? 0 : itemCount > 5 ? 2 : 1;
 
-  // Compute heuristic density score combining total chars, wrapped lines, and product photo rows
-  const score = fullTextLen + lineCount * 14 + (itemRows === 2 ? 75 : itemRows === 1 ? 20 : 0);
+  // Base thumbnail sizing sized to generously fill the ~91.6cqw row width
+  let thumbWidth = '20cqw';
+  let thumbHeight = '22.5cqw';
+  let captionSize = '2.05cqw';
 
-  if (score <= 155) {
-    return {
-      toSize: '3.15cqw',
-      nameSize: '3.45cqw',
-      bodySize: '2.95cqw',
-      metaSize: '3.05cqw',
-      lineHeight: '1.24',
-      thumbWidth: itemCount > 4 ? '10.8cqw' : '13.4cqw',
-      thumbHeight: itemCount > 4 ? '12.6cqw' : '15.6cqw',
-      captionSize: itemCount > 4 ? '1.5cqw' : '1.75cqw',
-    };
+  if (itemCount === 1) {
+    thumbWidth = '24cqw';
+    thumbHeight = '26.5cqw';
+    captionSize = '2.3cqw';
+  } else if (itemCount === 2) {
+    thumbWidth = '23cqw';
+    thumbHeight = '25.5cqw';
+    captionSize = '2.2cqw';
+  } else if (itemCount === 3) {
+    thumbWidth = '21.5cqw';
+    thumbHeight = '24cqw';
+    captionSize = '2.15cqw';
+  } else if (itemCount === 4) {
+    thumbWidth = '20cqw';
+    thumbHeight = '22.5cqw';
+    captionSize = '2.05cqw';
+  } else if (itemCount === 5) {
+    thumbWidth = '16.6cqw';
+    thumbHeight = '19cqw';
+    captionSize = '1.8cqw';
+  } else if (itemCount >= 6) {
+    thumbWidth = itemCount > 8 ? '16cqw' : '19.5cqw';
+    thumbHeight = itemCount > 8 ? '10.5cqw' : '12.5cqw';
+    captionSize = '1.55cqw';
   }
-  if (score <= 220) {
+
+  // Scale text cleanly against remaining height (~65.5cqw total box height)
+  if (itemRows === 0) {
+    if (lineCount <= 7 && fullTextLen <= 140) {
+      return {
+        toSize: '4.0cqw',
+        nameSize: '4.6cqw',
+        bodySize: '4.1cqw',
+        metaSize: '4.15cqw',
+        lineHeight: '1.22',
+        thumbWidth,
+        thumbHeight,
+        captionSize,
+      };
+    }
     return {
-      toSize: '2.7cqw',
-      nameSize: '2.95cqw',
-      bodySize: '2.5cqw',
-      metaSize: '2.6cqw',
-      lineHeight: '1.22',
-      thumbWidth: itemCount > 4 ? '10.2cqw' : '12.8cqw',
-      thumbHeight: itemCount > 4 ? '11.8cqw' : '14.8cqw',
-      captionSize: itemCount > 4 ? '1.45cqw' : '1.65cqw',
-    };
-  }
-  if (score <= 295) {
-    return {
-      toSize: '2.3cqw',
-      nameSize: '2.5cqw',
-      bodySize: '2.1cqw',
-      metaSize: '2.2cqw',
+      toSize: '3.2cqw',
+      nameSize: '3.65cqw',
+      bodySize: '3.25cqw',
+      metaSize: '3.35cqw',
       lineHeight: '1.18',
-      thumbWidth: itemCount > 4 ? '9.2cqw' : '11.4cqw',
-      thumbHeight: itemCount > 4 ? '10.8cqw' : '13.2cqw',
-      captionSize: itemCount > 4 ? '1.35cqw' : '1.55cqw',
+      thumbWidth,
+      thumbHeight,
+      captionSize,
     };
   }
+
+  // Short address (up to 6 total lines) -> very bold & large address + big photos
+  if (lineCount <= 6 && fullTextLen <= 130 && itemRows === 1) {
+    return {
+      toSize: '3.65cqw',
+      nameSize: '4.2cqw',
+      bodySize: '3.75cqw',
+      metaSize: '3.8cqw',
+      lineHeight: '1.2',
+      thumbWidth,
+      thumbHeight,
+      captionSize,
+    };
+  }
+
+  // Standard 7-9 line address (e.g. 3-5 street lines + up to 5 photos side by side)
+  if (lineCount <= 9 && fullTextLen <= 190 && itemRows === 1) {
+    return {
+      toSize: '3.3cqw',
+      nameSize: '3.8cqw',
+      bodySize: '3.4cqw',
+      metaSize: '3.45cqw',
+      lineHeight: '1.17',
+      thumbWidth,
+      thumbHeight: itemCount <= 4 ? '22.5cqw' : '19cqw',
+      captionSize,
+    };
+  }
+
+  // Long address (10-11 lines) or 2 rows of photos
+  if (lineCount <= 11 && fullTextLen <= 250) {
+    return {
+      toSize: '2.8cqw',
+      nameSize: '3.2cqw',
+      bodySize: '2.85cqw',
+      metaSize: '2.95cqw',
+      lineHeight: '1.15',
+      thumbWidth,
+      thumbHeight: itemRows === 2 ? '11.2cqw' : '17.5cqw',
+      captionSize: itemRows === 2 ? '1.45cqw' : '1.8cqw',
+    };
+  }
+
+  // Very long multi-line address -> keep readable while fitting everything cleanly
   return {
-    toSize: '1.95cqw',
-    nameSize: '2.1cqw',
-    bodySize: '1.8cqw',
-    metaSize: '1.88cqw',
-    lineHeight: '1.15',
-    thumbWidth: itemCount > 4 ? '8.4cqw' : '10.2cqw',
-    thumbHeight: itemCount > 4 ? '9.8cqw' : '11.8cqw',
-    captionSize: '1.3cqw',
+    toSize: '2.35cqw',
+    nameSize: '2.65cqw',
+    bodySize: '2.35cqw',
+    metaSize: '2.45cqw',
+    lineHeight: '1.13',
+    thumbWidth,
+    thumbHeight: itemRows === 2 ? '9.8cqw' : '14.5cqw',
+    captionSize: '1.45cqw',
   };
 };
 
@@ -116,7 +182,7 @@ export const SwaradaShippingLabel = ({ order, id = 'shipping-label-printable' })
   if (!order) return null;
   const { meta: waMeta } = parseWhatsAppMeta(order.adminNotes);
   const itemCount = order.items?.length || 0;
-  const addressLines = combineAddressLines(order, 38);
+  const addressLines = combineAddressLines(order, 40);
   const typo = getDynamicLabelTypography(order, addressLines, itemCount);
   const thumbWidth = typo.thumbWidth;
   const thumbHeight = typo.thumbHeight;
@@ -138,11 +204,11 @@ export const SwaradaShippingLabel = ({ order, id = 'shipping-label-printable' })
       {/* Order Number printed directly below "Order No:" */}
       <div
         className="absolute flex items-center justify-center text-center overflow-hidden"
-        style={{ top: '3.4%', left: '51.2%', width: '21.4%', height: '4.4%', padding: '0 0.6cqw' }}
+        style={{ top: '3.4%', left: '51.2%', width: '21.4%', height: '4.4%', padding: '0 0.5cqw' }}
       >
         <span
-          className="font-mono font-extrabold text-black leading-tight break-all"
-          style={{ fontSize: '2.05cqw' }}
+          className="font-mono font-extrabold text-black leading-tight tracking-tight break-words"
+          style={{ fontSize: '1.85cqw' }}
         >
           #{order.orderNumber}
         </span>
