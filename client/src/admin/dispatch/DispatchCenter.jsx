@@ -103,6 +103,7 @@ export const DispatchCenter = () => {
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraStarting, setCameraStarting] = useState(false);
   const [cameraError, setCameraError] = useState('');
+  const [cameraHelpMode, setCameraHelpMode] = useState(''); // 'apk_update' | 'android_settings' | ''
   const scannerRef = useRef(null);
   const scanLockRef = useRef(false);
   const recentScanCooldownRef = useRef(new Map());
@@ -264,9 +265,74 @@ export const DispatchCenter = () => {
     }
   };
 
+  const requestAndroidCameraBridgePermission = () =>
+    new Promise((resolve) => {
+      const bridge = typeof window !== 'undefined' ? window.SwaradaAndroid : null;
+      if (!bridge?.isAndroidApp?.() || typeof bridge.hasCameraPermission !== 'function') {
+        resolve(true);
+        return;
+      }
+      if (bridge.hasCameraPermission()) {
+        resolve(true);
+        return;
+      }
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          delete window.__onSwaradaCameraPermission;
+          resolve(Boolean(bridge.hasCameraPermission?.()));
+        }
+      }, 20000);
+      window.__onSwaradaCameraPermission = (granted) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          delete window.__onSwaradaCameraPermission;
+          resolve(Boolean(granted));
+        }
+      };
+      try {
+        bridge.requestCameraPermission();
+      } catch {
+        clearTimeout(timer);
+        delete window.__onSwaradaCameraPermission;
+        resolve(false);
+      }
+    });
+
   const startCamera = async () => {
     setCameraError('');
+    setCameraHelpMode('');
     setCameraStarting(true);
+
+    const bridge = typeof window !== 'undefined' ? window.SwaradaAndroid : null;
+    const isAndroidApp = Boolean(bridge?.isAndroidApp?.());
+    const hasModernCameraBridge = isAndroidApp && typeof bridge?.hasCameraPermission === 'function';
+
+    if (hasModernCameraBridge) {
+      const allowed = await requestAndroidCameraBridgePermission();
+      if (!allowed) {
+        setCameraError(
+          'Android Camera permission is not granted for Swarada Saree Center Admin. Tap "Open App Camera Settings" below and set Camera to Allow.'
+        );
+        setCameraHelpMode('android_settings');
+        setCameraStarting(false);
+        return;
+      }
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError(
+        isAndroidApp && !hasModernCameraBridge
+          ? 'This version of the Swarada Admin app does not include live camera support. Download and install the latest app APK below.'
+          : 'Camera API is unavailable in this browser. Open on HTTPS or use a USB/Bluetooth barcode scanner.'
+      );
+      if (isAndroidApp && !hasModernCameraBridge) setCameraHelpMode('apk_update');
+      setCameraStarting(false);
+      return;
+    }
+
     setCameraActive(true);
 
     setTimeout(async () => {
@@ -290,19 +356,47 @@ export const DispatchCenter = () => {
           return { width: Math.max(200, w), height: Math.max(90, h) };
         };
 
-        await html5QrCode.start(
-          { facingMode: 'environment' },
-          { fps: 12, qrbox: boxSize, aspectRatio: 1.6 },
-          (decodedText) => {
-            if (decodedText) processBarcode(decodedText);
-          },
-          () => {}
-        );
+        const scanConfig = { fps: 12, qrbox: boxSize };
+        const onSuccess = (decodedText) => {
+          if (decodedText) processBarcode(decodedText);
+        };
+
+        try {
+          await html5QrCode.start({ facingMode: 'environment' }, scanConfig, onSuccess, () => {});
+        } catch (firstErr) {
+          const firstMsg =
+            typeof firstErr === 'string'
+              ? firstErr
+              : firstErr?.message || firstErr?.name || String(firstErr || '');
+          const isPermDenied = /NotAllowedError|Permission|denied/i.test(firstMsg);
+          if (isPermDenied) throw firstErr;
+
+          const cameras = await Html5Qrcode.getCameras();
+          if (!Array.isArray(cameras) || cameras.length === 0) throw firstErr;
+          const backCam =
+            cameras.find((c) => /back|rear|environment/i.test(c.label || '')) ||
+            cameras[cameras.length - 1];
+          await html5QrCode.start(backCam.id, scanConfig, onSuccess, () => {});
+        }
       } catch (err) {
-        setCameraError(
-          err?.message ||
-            'Camera permission denied or camera unavailable. Allow camera access or use a USB/Bluetooth barcode scanner.'
-        );
+        const rawMsg =
+          typeof err === 'string' ? err : err?.message || err?.name || String(err || '');
+        const cleanMsg = rawMsg || 'Camera permission denied or camera unavailable.';
+        if (isAndroidApp && !hasModernCameraBridge) {
+          setCameraError(
+            `${cleanMsg}. If Camera does not appear under App Permissions on your phone, you are using an older APK — install the updated Swarada Admin APK below.`
+          );
+          setCameraHelpMode('apk_update');
+        } else if (hasModernCameraBridge) {
+          setCameraError(
+            `${cleanMsg}. Tap "Open App Camera Settings" below and allow Camera permission for Swarada Saree Center Admin.`
+          );
+          setCameraHelpMode('android_settings');
+        } else {
+          setCameraError(
+            `${cleanMsg}. Allow camera permission in your browser settings or use a USB/Bluetooth barcode scanner.`
+          );
+        }
         setCameraActive(false);
         scannerRef.current = null;
       } finally {
@@ -630,8 +724,37 @@ export const DispatchCenter = () => {
         )}
 
         {cameraError && (
-          <div className="p-3 rounded bg-rose-50 border border-rose-200 text-xs text-rose-800">
-            {cameraError}
+          <div className="p-3 rounded bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-2">
+            <div>{cameraError}</div>
+            <div className="flex flex-wrap gap-2">
+              {cameraHelpMode === 'android_settings' &&
+                typeof window !== 'undefined' &&
+                window.SwaradaAndroid?.openAppPermissionsSettings && (
+                  <button
+                    type="button"
+                    onClick={() => window.SwaradaAndroid.openAppPermissionsSettings()}
+                    className="px-3 py-1.5 rounded bg-[#641B32] hover:bg-[#7B1E35] text-white font-semibold cursor-pointer"
+                  >
+                    Open App Camera Settings
+                  </button>
+                )}
+              {cameraHelpMode === 'apk_update' && (
+                <a
+                  href="/SwaradaSareeCenterAdmin.apk"
+                  download="SwaradaSareeCenterAdmin.apk"
+                  className="inline-flex items-center px-3 py-1.5 rounded bg-[#641B32] hover:bg-[#7B1E35] text-white font-semibold"
+                >
+                  Download Latest App APK (with Camera Permission)
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={startCamera}
+                className="px-3 py-1.5 rounded border border-rose-300 bg-white hover:bg-rose-100 text-rose-900 font-semibold cursor-pointer"
+              >
+                Retry Camera
+              </button>
+            </div>
           </div>
         )}
 
