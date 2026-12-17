@@ -502,25 +502,12 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
       });
     }
 
-    const prevMeta = (() => {
-      const notesStr = existing.adminNotes || '';
-      const s = notesStr.indexOf(WA_META_START);
-      const e = notesStr.indexOf(WA_META_END);
-      if (s === -1 || e === -1 || e <= s) return null;
-      try {
-        return JSON.parse(notesStr.slice(s + WA_META_START.length, e).trim());
-      } catch {
-        return null;
-      }
-    })();
-
     const meta = {
       source: 'WHATSAPP_BILLING',
       paymentChannel,
       utrNumber: utrNumber ? String(utrNumber).trim() : '',
       paymentScreenshotUrl: paymentScreenshotUrl ? String(paymentScreenshotUrl).trim() : '',
       linkedUpiEventId: linkedUpiEventId ? String(linkedUpiEventId).trim() : '',
-      ...(prevMeta?.labelPrintedAt ? { labelPrintedAt: prevMeta.labelPrintedAt } : {}),
       itemImages: resolvedItems.map((it) => ({
         imageUrl: it.imageUrl || '',
         variantLabel: it.variantLabel || '',
