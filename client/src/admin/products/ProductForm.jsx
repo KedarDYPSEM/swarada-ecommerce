@@ -411,14 +411,13 @@ export const ProductForm = () => {
         erpAvailableStock: includeAllProductVariants && siblingItems.length > 1 ? totalAvail : primaryAvail,
         name: item.name || prev.name,
         slug: nextSlug,
-        sku:
-          includeAllProductVariants && siblingItems.length > 1
-            ? (item.productCode || item.sku || prev.sku).toUpperCase()
-            : (item.sku || item.productCode || prev.sku).toUpperCase(),
+        sku: (item.productCode || item.sku || prev.sku).toUpperCase(),
         barcode:
           includeAllProductVariants && siblingItems.length > 1
             ? ''
             : (item.barcode || ''),
+        purchasePrice:
+          !prev.purchasePrice && item.costPrice > 0 ? String(item.costPrice) : prev.purchasePrice,
         sellingPrice: item.sellingPrice !== undefined && item.sellingPrice !== null ? String(item.sellingPrice) : prev.sellingPrice,
         mrp: item.mrp !== undefined && item.mrp !== null ? String(item.mrp) : prev.mrp,
         gstRate: item.gstRate !== undefined && item.gstRate !== null ? String(item.gstRate) : prev.gstRate,
@@ -735,7 +734,10 @@ export const ProductForm = () => {
                           )}
                         </div>
                         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-neutral-600 font-mono">
-                          <span>SKU: {item.sku || item.productCode || '—'}</span>
+                          <span>Code: <strong className="text-[#641B32]">{item.productCode || item.sku || '—'}</strong></span>
+                          {item.sku && item.productCode && item.sku !== item.productCode && (
+                            <span className="text-neutral-400">ERP SKU: {item.sku}</span>
+                          )}
                           <span>Barcode: {item.barcode || '—'}</span>
                           <span className="font-sans font-bold text-[#641B32]">
                             ₹{item.sellingPrice}

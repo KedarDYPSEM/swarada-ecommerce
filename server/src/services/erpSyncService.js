@@ -37,6 +37,7 @@ const normalizeCatalogItem = (item = {}) => {
   const availableStock = parseStockInt(item.availableStock ?? item.currentStock ?? item.stock ?? item.quantity) ?? 0;
   const sellingPrice = parseDecimalNumber(item.sellingPrice ?? item.price) ?? 0;
   const mrp = parseDecimalNumber(item.mrp) ?? sellingPrice;
+  const costPrice = parseDecimalNumber(item.costPrice ?? item.purchasePrice);
   const gstRate = parseDecimalNumber(item.gstRate);
 
   return {
@@ -49,6 +50,7 @@ const normalizeCatalogItem = (item = {}) => {
     barcode: normalizeStr(item.barcode) || '',
     sellingPrice,
     mrp,
+    costPrice: costPrice !== null ? costPrice : 0,
     categoryName: normalizeStr(item.categoryName) || '',
     brandName: normalizeStr(item.brandName) || '',
     hsnCode: normalizeStr(item.hsnCode) || '',

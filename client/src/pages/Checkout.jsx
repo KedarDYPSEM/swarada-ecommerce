@@ -603,7 +603,7 @@ export const Checkout = () => {
                               <span>Color: {colorVal}</span>
                             </p>
                           )}
-                          <p className="text-neutral-500 mt-0.5">Qty: {item.quantity} • SKU: {item.variant?.sku || item.product?.sku}</p>
+                          <p className="text-neutral-500 mt-0.5">Qty: {item.quantity} • SKU: {item.product?.sku || item.variant?.sku}</p>
                           <p className="font-bold text-[#641B32] mt-0.5">{formatPrice(item.totalPrice)}</p>
                         </div>
                       </div>
