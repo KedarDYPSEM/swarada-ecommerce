@@ -44,6 +44,7 @@ export const ProductForm = () => {
   const [erpLoading, setErpLoading] = useState(false);
   const [erpError, setErpError] = useState('');
   const [erpSearch, setErpSearch] = useState('');
+  const [bulkVariantUploading, setBulkVariantUploading] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -289,7 +290,7 @@ export const ProductForm = () => {
           variantValue: '',
           colorCode: '#FFFFFF',
           imageUrl: '',
-          stockQuantity: '10',
+          stockQuantity: isErpSynced ? '1' : '10',
           sku: '',
         },
       ],
@@ -304,6 +305,51 @@ export const ProductForm = () => {
         if (nameInput) nameInput.focus();
       }
     }, 60);
+  };
+
+  const handleBulkVariantUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    setBulkVariantUploading(true);
+    try {
+      const uploadedUrls = [];
+      for (let i = 0; i < files.length; i += 10) {
+        const chunk = files.slice(i, i + 10);
+        const res = await adminService.uploadImages(chunk);
+        const urls = res?.data?.urls || (res?.data?.files || []).map((f) => f.url) || [];
+        uploadedUrls.push(...urls);
+      }
+
+      if (uploadedUrls.length > 0) {
+        setFormData((prev) => {
+          const existing = prev.variants || [];
+          const hasOnlyBlankFirst =
+            existing.length === 1 && !existing[0].variantValue?.trim() && !existing[0].imageUrl;
+          const baseList = hasOnlyBlankFirst ? [] : existing;
+          const startIdx = baseList.length;
+          const newVariants = uploadedUrls.map((url, idx) => ({
+            erpProductId: prev.erpProductId || '',
+            erpVariantId: '',
+            variantValue: `Color ${startIdx + idx + 1}`,
+            colorCode: '#FFFFFF',
+            imageUrl: url,
+            stockQuantity: '1',
+            sku: '',
+            barcode: '',
+          }));
+          return {
+            ...prev,
+            variants: [...baseList, ...newVariants],
+          };
+        });
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to upload color photos');
+    } finally {
+      setBulkVariantUploading(false);
+      e.target.value = '';
+    }
   };
 
   const handleVariantChange = (index, field, value) => {
@@ -376,26 +422,57 @@ export const ProductForm = () => {
               .replace(/^-+|-+$/g, '')
           : prev.slug;
 
-      const mappedVariants = siblingItems.map((it) => {
-        const existingMatch = (prev.variants || []).find(
-          (v) =>
-            (it.erpVariantId && v.erpVariantId === it.erpVariantId) ||
-            (it.barcode && v.barcode === it.barcode) ||
-            (it.sku && v.sku === it.sku)
-        );
-        const avail = it.availableStock !== undefined && it.availableStock !== null ? it.availableStock : (it.currentStock ?? 0);
-        return {
-          id: existingMatch?.id,
-          erpProductId: it.erpProductId || '',
-          erpVariantId: it.erpVariantId || '',
-          variantValue: it.variantName || it.name || 'Standard',
-          colorCode: existingMatch?.colorCode || '#FFFFFF',
-          imageUrl: existingMatch?.imageUrl || '',
-          stockQuantity: String(avail),
-          sku: it.sku || it.productCode || '',
-          barcode: it.barcode || '',
-        };
-      });
+      const mappedVariants =
+        siblingItems.length > 1
+          ? siblingItems.map((it) => {
+              const existingMatch = (prev.variants || []).find(
+                (v) =>
+                  (it.erpVariantId && v.erpVariantId === it.erpVariantId) ||
+                  (it.barcode && v.barcode === it.barcode) ||
+                  (it.sku && v.sku === it.sku)
+              );
+              const avail =
+                it.availableStock !== undefined && it.availableStock !== null
+                  ? it.availableStock
+                  : (it.currentStock ?? 0);
+              return {
+                id: existingMatch?.id,
+                erpProductId: it.erpProductId || '',
+                erpVariantId: it.erpVariantId || '',
+                variantValue: it.variantName || it.name || 'Standard',
+                colorCode: existingMatch?.colorCode || '#FFFFFF',
+                imageUrl: existingMatch?.imageUrl || '',
+                stockQuantity: String(avail),
+                sku: it.sku || it.productCode || '',
+                barcode: it.barcode || '',
+              };
+            })
+          : prev.variants && prev.variants.length > 1
+          ? prev.variants.map((v) => ({
+              ...v,
+              erpProductId: item.erpProductId || '',
+              erpVariantId: '',
+              barcode: '',
+            }))
+          : [
+              {
+                id: prev.variants?.[0]?.id,
+                erpProductId: item.erpProductId || '',
+                erpVariantId: '',
+                variantValue: prev.variants?.[0]?.variantValue || '',
+                colorCode: prev.variants?.[0]?.colorCode || '#FFFFFF',
+                imageUrl: prev.variants?.[0]?.imageUrl || '',
+                stockQuantity:
+                  prev.variants?.[0]?.stockQuantity ||
+                  String(
+                    item.availableStock !== undefined && item.availableStock !== null
+                      ? item.availableStock
+                      : (item.currentStock ?? 0)
+                  ),
+                sku: '',
+                barcode: '',
+              },
+            ];
 
       const primaryAvail =
         item.availableStock !== undefined && item.availableStock !== null
@@ -1337,19 +1414,45 @@ export const ProductForm = () => {
                 </h2>
               </div>
               <p className="text-neutral-500 text-[11px] mt-0.5">
-                Add multiple color choices with separate photos, swatch colors, and stock counts.
+                Add multiple color choices with separate photos, swatch colors, and stock counts (e.g. 15 photos with 1 qty each).
               </p>
+              {isErpSynced && formData.erpAvailableStock !== null && formData.variants?.length > 0 && (() => {
+                const allocatedSum = formData.variants.reduce(
+                  (sum, v) => sum + (parseInt(v.stockQuantity, 10) || 0),
+                  0
+                );
+                const matchesErp = allocatedSum === Number(formData.erpAvailableStock);
+                return (
+                  <p className={`text-[11px] font-semibold mt-1 ${matchesErp ? 'text-emerald-700' : 'text-amber-700'}`}>
+                    {matchesErp ? '✓' : '⚠'} Allocated across {formData.variants.length} color(s): {allocatedSum} / {formData.erpAvailableStock} ERP stock
+                  </p>
+                );
+              })()}
             </div>
-            <Button
-              type="button"
-              onClick={handleAddVariant}
-              variant="outline"
-              size="sm"
-              className="text-xs"
-            >
-              <Plus className="w-3.5 h-3.5 mr-1" />
-              <span>Add Color Variant</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-[#C5A05A] text-[#641B32] text-xs font-semibold cursor-pointer transition-colors">
+                <Plus className="w-3.5 h-3.5 mr-1" />
+                <span>{bulkVariantUploading ? 'Uploading Photos...' : 'Bulk Upload Color Photos (1 pc each)'}</span>
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  onChange={handleBulkVariantUpload}
+                  disabled={bulkVariantUploading}
+                  className="hidden"
+                />
+              </label>
+              <Button
+                type="button"
+                onClick={handleAddVariant}
+                variant="outline"
+                size="sm"
+                className="text-xs"
+              >
+                <Plus className="w-3.5 h-3.5 mr-1" />
+                <span>Add Color Variant</span>
+              </Button>
+            </div>
           </div>
 
           {(!formData.variants || formData.variants.length === 0) ? (

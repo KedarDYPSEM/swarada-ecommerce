@@ -160,25 +160,37 @@ const extractStockArrayFromResponse = (json) => {
  */
 const syncLocalStockFromVerification = async (item, availableStock) => {
   try {
-    if (item.variant?.id) {
-      const updatedVariant = await prisma.productVariant.update({
-        where: { id: item.variant.id },
-        data: { stockQuantity: availableStock },
-      });
+    if (item.variant?.id && item.variant?.erpVariantId) {
       const allVariants = await prisma.productVariant.findMany({
-        where: { productId: updatedVariant.productId },
-        select: { stockQuantity: true },
+        where: { productId: item.variant.productId || item.product?.id },
+        select: { id: true, erpVariantId: true, stockQuantity: true },
       });
-      const totalStock = allVariants.reduce((sum, v) => sum + (v.stockQuantity || 0), 0);
-      await prisma.product.update({
-        where: { id: updatedVariant.productId },
-        data: { stockQuantity: totalStock },
-      });
-      await prisma.inventory.updateMany({
-        where: { productId: updatedVariant.productId },
-        data: { quantity: totalStock },
-      });
-    } else if (item.product?.id) {
+      const isWebsiteColorSplit =
+        allVariants.length > 1 && allVariants.some((v) => !v.erpVariantId);
+
+      if (!isWebsiteColorSplit) {
+        const updatedVariant = await prisma.productVariant.update({
+          where: { id: item.variant.id },
+          data: { stockQuantity: availableStock },
+        });
+        const refreshed = await prisma.productVariant.findMany({
+          where: { productId: updatedVariant.productId },
+          select: { stockQuantity: true },
+        });
+        const totalStock = refreshed.reduce((sum, v) => sum + (v.stockQuantity || 0), 0);
+        await prisma.product.update({
+          where: { id: updatedVariant.productId },
+          data: { stockQuantity: totalStock },
+        });
+        await prisma.inventory.updateMany({
+          where: { productId: updatedVariant.productId },
+          data: { quantity: totalStock },
+        });
+        return;
+      }
+    }
+
+    if (item.product?.id) {
       await prisma.product.update({
         where: { id: item.product.id },
         data: { stockQuantity: availableStock },
@@ -187,6 +199,12 @@ const syncLocalStockFromVerification = async (item, availableStock) => {
         where: { productId: item.product.id },
         data: { quantity: availableStock },
       });
+      if (availableStock === 0) {
+        await prisma.productVariant.updateMany({
+          where: { productId: item.product.id },
+          data: { stockQuantity: 0 },
+        });
+      }
     }
   } catch (err) {
     console.warn('[ERP Stock Verify] Local stock sync note:', err.message);
@@ -390,11 +408,15 @@ const syncOrderStockMovement = async (orderOrId, mode = 'deduct', options = {}) 
 
   const movementItems = [];
   for (const item of order.items) {
-    const sku = normalizeStr(item.variant?.sku || item.productSku || item.product?.sku);
-    if (sku === 'WA-CUSTOM' || item.product?.sku === 'WA-CUSTOM') continue;
+    const rawProductSku = normalizeStr(item.productSku || item.product?.sku);
+    if (rawProductSku === 'WA-CUSTOM' || item.product?.sku === 'WA-CUSTOM') continue;
 
+    const hasDistinctErpVariant = Boolean(normalizeStr(item.variant?.erpVariantId));
     const erpVariantId = normalizeStr(item.variant?.erpVariantId || item.product?.erpVariantId);
     const barcode = normalizeStr(item.variant?.barcode || item.product?.barcode);
+    const sku = hasDistinctErpVariant
+      ? normalizeStr(item.variant?.sku || rawProductSku)
+      : normalizeStr(item.product?.sku || rawProductSku || item.variant?.sku);
 
     if (!erpVariantId && !barcode && !sku) continue;
 
@@ -635,6 +657,63 @@ const processErpWebhook = async (payload = {}) => {
         const targetVariantStock = newStock !== null ? newStock : oldVariantStock;
 
         await prisma.$transaction(async (tx) => {
+          const existingAllVariants = await tx.productVariant.findMany({
+            where: { productId: product.id },
+            select: { id: true, erpVariantId: true, stockQuantity: true },
+          });
+          const isWebsiteColorSplit =
+            matchedVariants.length === 1 &&
+            existingAllVariants.length > 1 &&
+            existingAllVariants.some((v) => !v.erpVariantId);
+
+          if (isWebsiteColorSplit) {
+            const productUpdate = {};
+            if (newStock !== null) productUpdate.stockQuantity = targetVariantStock;
+            if (newSellingPrice !== null) productUpdate.sellingPrice = newSellingPrice;
+            if (newMrp !== null) productUpdate.mrp = newMrp;
+            if (erpProductId && !product.erpProductId) productUpdate.erpProductId = erpProductId;
+            if (erpVariantId && !product.erpVariantId) productUpdate.erpVariantId = erpVariantId;
+
+            if (Object.keys(productUpdate).length > 0) {
+              await tx.product.update({ where: { id: product.id }, data: productUpdate });
+            }
+            if (newStock !== null) {
+              if (targetVariantStock === 0) {
+                await tx.productVariant.updateMany({
+                  where: { productId: product.id },
+                  data: { stockQuantity: 0 },
+                });
+              }
+              await tx.inventory.upsert({
+                where: { productId: product.id },
+                update: {
+                  quantity: targetVariantStock,
+                  lastRestockAt: targetVariantStock > product.stockQuantity ? new Date() : undefined,
+                },
+                create: {
+                  productId: product.id,
+                  quantity: targetVariantStock,
+                  reservedQuantity: 0,
+                  lastRestockAt: new Date(),
+                },
+              });
+              const diff = targetVariantStock - product.stockQuantity;
+              if (diff !== 0) {
+                await tx.inventoryMovement.create({
+                  data: {
+                    productId: product.id,
+                    movementType: 'ADJUSTMENT',
+                    quantity: diff,
+                    balanceAfter: targetVariantStock,
+                    referenceType: 'ERP_WEBHOOK',
+                    notes: `ERP ${event}: product stock ${product.stockQuantity} -> ${targetVariantStock}`,
+                  },
+                });
+              }
+            }
+            return;
+          }
+
           const variantUpdate = {};
           if (newStock !== null) variantUpdate.stockQuantity = targetVariantStock;
           if (erpProductId && !variant.erpProductId) variantUpdate.erpProductId = erpProductId;
@@ -755,6 +834,12 @@ const processErpWebhook = async (payload = {}) => {
       }
 
       if (newStock !== null) {
+        if (targetStock === 0) {
+          await tx.productVariant.updateMany({
+            where: { productId: product.id },
+            data: { stockQuantity: 0 },
+          });
+        }
         await tx.inventory.upsert({
           where: { productId: product.id },
           update: {

@@ -18,6 +18,7 @@ const mockPrisma = {
     findUnique: jest.fn(),
     findMany: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
   },
   inventory: {
     upsert: jest.fn(),
@@ -210,6 +211,10 @@ describe('ERP Inventory Sync Integration', () => {
           },
         ])
         .mockResolvedValueOnce([
+          { id: 10, erpVariantId: 'erp-v1', stockQuantity: 5 },
+          { id: 11, erpVariantId: 'erp-v2', stockQuantity: 3 },
+        ])
+        .mockResolvedValueOnce([
           { stockQuantity: 3 },
           { stockQuantity: 3 },
         ]);
@@ -265,6 +270,7 @@ describe('ERP Inventory Sync Integration', () => {
           sku: 'SAREE-200',
           stockQuantity: 10,
         });
+      mockPrisma.productVariant.updateMany.mockResolvedValue({ count: 0 });
       mockPrisma.product.update.mockResolvedValue({});
 
       const res = await request(app)
@@ -296,6 +302,50 @@ describe('ERP Inventory Sync Integration', () => {
           mrp: 9999,
           erpProductId: 'erp-p2',
           erpVariantId: 'erp-v2',
+        }),
+      });
+    });
+
+    it('preserves individual website color split quantities when single POS item (e.g. KCG15) updates stock', async () => {
+      mockPrisma.productVariant.findMany.mockResolvedValue([]);
+      mockPrisma.product.findFirst.mockResolvedValueOnce({
+        id: 300,
+        erpProductId: 'ab91',
+        erpVariantId: 'f3ee',
+        barcode: '8909321010562',
+        sku: 'KCG15',
+        stockQuantity: 15,
+      });
+      mockPrisma.product.update.mockResolvedValue({});
+
+      const res = await request(app)
+        .post('/api/sync/erp-stock-webhook')
+        .set('x-sync-secret', process.env.ERP_SYNC_SECRET)
+        .send({
+          event: 'STOCK_UPDATED',
+          items: [
+            {
+              erpProductId: 'ab91',
+              erpVariantId: 'f3ee',
+              barcode: '8909321010562',
+              sku: 'VY-32100-561',
+              sellingPrice: 960,
+              mrp: 1500,
+              currentStock: 14,
+              availableStock: 14,
+            },
+          ],
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.updatedCount).toBe(1);
+      expect(mockPrisma.productVariant.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.product.update).toHaveBeenCalledWith({
+        where: { id: 300 },
+        data: expect.objectContaining({
+          stockQuantity: 14,
+          sellingPrice: 960,
+          mrp: 1500,
         }),
       });
     });

@@ -28,7 +28,7 @@ router.post(
   '/multiple',
   authenticate,
   requireRole('ADMIN', 'SUPER_ADMIN'),
-  uploadController.uploadMiddleware.array('images', 10),
+  uploadController.uploadMiddleware.array('images', 30),
   uploadController.uploadMultiple
 );
 
