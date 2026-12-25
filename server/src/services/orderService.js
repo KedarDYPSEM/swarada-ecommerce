@@ -4,6 +4,7 @@ const { AppError } = require('../middleware/errorHandler');
 const { validateCoupon } = require('./couponService');
 const authService = require('./authService');
 const vyaparService = require('../integrations/vyapar/vyaparService');
+const erpSyncService = require('./erpSyncService');
 const emailService = require('./emailService');
 const whatsappService = require('../integrations/whatsapp/whatsappService');
 const notificationService = require('./notificationService');
@@ -340,7 +341,10 @@ const createOrder = async (orderData) => {
     throw new AppError('Your cart is empty. Please add items before placing an order.', 400);
   }
 
-  // 2. Perform Order Creation within a Database Transaction
+  // 2A. Verify live stock with Main ERP before confirming checkout
+  await erpSyncService.verifyLiveStock(cart.items);
+
+  // 2B. Perform Order Creation within a Database Transaction
   const order = await prisma.$transaction(async (tx) => {
     let subtotal = 0;
     let totalGst = 0;
@@ -540,6 +544,7 @@ const createOrder = async (orderData) => {
   if (order.status === 'CONFIRMED' || paymentMethod === 'COD') {
     notificationService.notifyAdminsOrderConfirmed(order).catch((err) => console.warn('Admin notification error:', err.message));
     vyaparService.queueOrderSale(order).catch((err) => console.warn('Vyapar sync queue error:', err.message));
+    erpSyncService.syncOrderStockMovement(order.id, 'deduct').catch((err) => console.warn('ERP stock deduct error:', err.message));
     emailService.sendOrderConfirmation(order).catch((err) => console.warn('Email dispatch error:', err.message));
     if (order.shippingPhone) {
       whatsappService.sendWhatsAppNotification(
@@ -700,13 +705,15 @@ const cancelOrderAndRestoreStock = async (orderId, reason = 'Payment cancelled /
     throw new AppError('Delivered orders cannot be cancelled via payment cancel', 400);
   }
 
+  const previousStatus = order.status;
+
   // Authorization check: allow admins, or if order is still PENDING_PAYMENT during checkout, or if user matches
   const isAdmin = userRole === 'ADMIN' || userRole === 'SUPER_ADMIN';
   if (!isAdmin && order.status !== 'PENDING_PAYMENT' && userId && order.userId && order.userId !== userId) {
     throw new AppError('Unauthorized access to order', 403);
   }
 
-  return prisma.$transaction(async (tx) => {
+  const cancelledOrder = await prisma.$transaction(async (tx) => {
     // 1. Restore inventory for all order items
     for (const item of order.items) {
       if (item.variantId) {
@@ -837,6 +844,15 @@ const cancelOrderAndRestoreStock = async (orderId, reason = 'Payment cancelled /
     console.log(`[Order Cancel] Order #${order.orderNumber} (ID: ${order.id}) cancelled. Restored stock for ${order.items.length} item(s).`);
     return updatedOrder;
   });
+
+  erpSyncService
+    .syncOrderStockMovement(cancelledOrder.id, 'restore', {
+      previousStatus,
+      onlyIfDeducted: true,
+    })
+    .catch((err) => console.warn('ERP stock restore error:', err.message));
+
+  return cancelledOrder;
 };
 
 module.exports = {

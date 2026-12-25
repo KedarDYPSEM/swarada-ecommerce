@@ -45,6 +45,7 @@ const ORDER_STATUSES = [
   'OUT_FOR_DELIVERY',
   'DELIVERED',
   'CANCELLED',
+  'RETURNED',
   'REFUNDED',
 ];
 

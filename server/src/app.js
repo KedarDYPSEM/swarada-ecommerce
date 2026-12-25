@@ -86,7 +86,7 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'x-sync-secret'],
 }));
 
 // ─── Rate Limiting ──────────────────────────────────────
@@ -105,7 +105,7 @@ const limiter = rateLimit({
   },
   skip: (req) => {
     const p = req.originalUrl || req.url || '';
-    if (p.includes('/api/admin') || p.includes('/api/settings')) {
+    if (p.includes('/api/admin') || p.includes('/api/settings') || p.includes('/api/sync')) {
       return true;
     }
     const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || '';
@@ -224,6 +224,10 @@ function startServer() {
   const listenPort = process.env.PORT || 5000;
   serverInstance = app.listen(listenPort, '0.0.0.0', () => {
     console.log(`🚀 Swarada Saree Center Node.js Web App listening on 0.0.0.0:${listenPort}`);
+
+    // Ensure ERP schema columns exist if deployed without manual `prisma db push`
+    const { ensureErpSchemaColumns } = require('./services/erpSyncService');
+    ensureErpSchemaColumns().catch(() => {});
 
     // Automatic 50-day WhatsApp billing photo retention cleanup (preserves addresses)
     const runPhotoCleanup = async () => {

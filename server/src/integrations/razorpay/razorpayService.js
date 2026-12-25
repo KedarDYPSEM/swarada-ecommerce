@@ -3,6 +3,7 @@ const prisma = require('../../config/database');
 const { AppError } = require('../../middleware/errorHandler');
 const { getRazorpayConfig } = require('./razorpayClient');
 const vyaparService = require('../vyapar/vyaparService');
+const erpSyncService = require('../../services/erpSyncService');
 const emailService = require('../../services/emailService');
 const whatsappService = require('../whatsapp/whatsappService');
 const notificationService = require('../../services/notificationService');
@@ -177,6 +178,7 @@ const verifyPaymentSignature = async ({
   // Background notifications and Vyapar queueing for paid orders
   notificationService.notifyAdminsOrderConfirmed(result).catch((err) => console.warn('Admin notification error:', err.message));
   vyaparService.queueOrderSale(result).catch((err) => console.warn('Vyapar sync queue error:', err.message));
+  erpSyncService.syncOrderStockMovement(result.id, 'deduct').catch((err) => console.warn('ERP stock deduct error:', err.message));
   emailService.sendOrderConfirmation(result).catch((err) => console.warn('Email dispatch error:', err.message));
   if (result.shippingPhone) {
     whatsappService.sendWhatsAppNotification(
@@ -269,6 +271,7 @@ const handleWebhook = async (rawBody, signature) => {
         });
         for (const ord of confirmedOrders) {
           notificationService.notifyAdminsOrderConfirmed(ord).catch((err) => console.warn('Admin webhook notification error:', err.message));
+          erpSyncService.syncOrderStockMovement(ord.id, 'deduct').catch((err) => console.warn('ERP webhook stock deduct error:', err.message));
         }
       }
     } else if (eventType === 'payment.failed') {
@@ -368,6 +371,10 @@ const processRefund = async (orderId, amount = null, reason = 'Customer request 
       },
     });
   });
+
+  erpSyncService
+    .syncOrderStockMovement(order.id, 'restore', { onlyIfDeducted: true })
+    .catch((err) => console.warn('ERP stock restore on refund error:', err.message));
 
   return { success: true, refund: razorpayRefund };
 };

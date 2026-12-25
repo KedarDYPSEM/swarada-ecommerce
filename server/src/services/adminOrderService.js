@@ -1,5 +1,6 @@
 const prisma = require('../config/database');
 const { AppError } = require('../middleware/errorHandler');
+const erpSyncService = require('./erpSyncService');
 
 const getIstDateString = (offsetDays = 0) => {
   const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000);
@@ -152,6 +153,7 @@ const updateOrderStatus = async (id, status, adminNotes = null) => {
     throw new AppError('Order not found.', 404);
   }
 
+  const previousStatus = order.status;
   const updateData = {
     status,
     adminNotes: adminNotes || order.adminNotes,
@@ -162,14 +164,34 @@ const updateOrderStatus = async (id, status, adminNotes = null) => {
   if (status === 'DELIVERED' && !order.deliveredAt) updateData.deliveredAt = new Date();
   if (status === 'CANCELLED' && !order.cancelledAt) updateData.cancelledAt = new Date();
 
-  return prisma.order.update({
+  const updated = await prisma.order.update({
     where: { id: orderId },
     data: updateData,
     include: {
-      items: true,
+      items: {
+        include: {
+          product: true,
+          variant: true,
+        },
+      },
       shipment: true,
     },
   });
+
+  if (status === 'CONFIRMED' && previousStatus === 'PENDING_PAYMENT') {
+    erpSyncService
+      .syncOrderStockMovement(updated, 'deduct')
+      .catch((err) => console.warn('ERP deduct on confirm error:', err.message));
+  } else if (
+    ['CANCELLED', 'REFUNDED', 'RETURNED'].includes(status) &&
+    !['CANCELLED', 'REFUNDED', 'RETURNED'].includes(previousStatus)
+  ) {
+    erpSyncService
+      .syncOrderStockMovement(updated, 'restore', { previousStatus, onlyIfDeducted: true })
+      .catch((err) => console.warn('ERP restore on status change error:', err.message));
+  }
+
+  return updated;
 };
 
 /**
@@ -227,7 +249,9 @@ const cancelOrder = async (id, reason) => {
     throw new AppError('This order is already cancelled.', 400);
   }
 
-  return prisma.$transaction(async (tx) => {
+  const previousStatus = order.status;
+
+  const cancelled = await prisma.$transaction(async (tx) => {
     // 1. Restore inventory for all items
     for (const item of order.items) {
       if (item.variantId) {
@@ -267,11 +291,24 @@ const cancelOrder = async (id, reason) => {
         cancelledAt: new Date(),
         cancellationReason: reason || 'Cancelled by administrator',
       },
-      include: { items: true },
+      include: {
+        items: {
+          include: {
+            product: true,
+            variant: true,
+          },
+        },
+      },
     });
 
     return updated;
   });
+
+  erpSyncService
+    .syncOrderStockMovement(cancelled, 'restore', { previousStatus, onlyIfDeducted: true })
+    .catch((err) => console.warn('ERP restore on admin cancel error:', err.message));
+
+  return cancelled;
 };
 
 /**
@@ -281,19 +318,38 @@ const deleteOrderByAdmin = async (id, adminUserId = null) => {
   const orderId = parseInt(id, 10);
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    include: { items: true },
+    include: {
+      items: {
+        include: {
+          product: true,
+          variant: true,
+        },
+      },
+    },
   });
 
   if (!order) {
     throw new AppError('Order not found.', 404);
   }
 
-  await prisma.$transaction(async (tx) => {
-    const shouldRestoreStock =
-      order.status !== 'CANCELLED' &&
-      order.status !== 'REFUNDED' &&
-      order.status !== 'PENDING_PAYMENT';
+  const shouldRestoreStock =
+    order.status !== 'CANCELLED' &&
+    order.status !== 'REFUNDED' &&
+    order.status !== 'RETURNED' &&
+    order.status !== 'PENDING_PAYMENT';
 
+  const erpItemsToRestore = shouldRestoreStock
+    ? order.items
+        .filter((it) => it.productSku !== 'WA-CUSTOM')
+        .map((it) => ({
+          erpVariantId: it.variant?.erpVariantId || it.product?.erpVariantId || null,
+          barcode: it.variant?.barcode || it.product?.barcode || null,
+          sku: it.variant?.sku || it.productSku || it.product?.sku || null,
+          quantity: it.quantity,
+        }))
+    : [];
+
+  await prisma.$transaction(async (tx) => {
     if (shouldRestoreStock) {
       for (const item of order.items) {
         if (item.productSku === 'WA-CUSTOM') continue;
@@ -337,6 +393,12 @@ const deleteOrderByAdmin = async (id, adminUserId = null) => {
 
     await tx.order.delete({ where: { id: orderId } });
   });
+
+  if (erpItemsToRestore.length > 0) {
+    erpSyncService
+      .syncExplicitStockMovement(orderId, 'restore', erpItemsToRestore)
+      .catch((err) => console.warn('ERP restore on admin delete error:', err.message));
+  }
 
   return { deletedId: orderId, orderNumber: order.orderNumber };
 };

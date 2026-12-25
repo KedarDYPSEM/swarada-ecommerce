@@ -3,6 +3,7 @@ const prisma = require('../config/database');
 const { AppError } = require('../middleware/errorHandler');
 const { deleteUploadFile } = require('../utils/storage');
 const adminUpiService = require('./adminUpiService');
+const erpSyncService = require('./erpSyncService');
 
 const CONTACTS_SETTING_KEY = 'whatsapp_billing_contacts';
 const CUSTOM_PRODUCT_SKU = 'WA-CUSTOM';
@@ -468,6 +469,23 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
   const rand = Math.floor(1000 + Math.random() * 9000);
   const orderNumber = `SW-WA-${stamp}-${rand}`;
 
+  if (deductStock) {
+    const itemsToVerify = [];
+    for (const item of parsedItems) {
+      if (!item.productId || item.productSku === CUSTOM_PRODUCT_SKU) continue;
+      const [product, variant] = await Promise.all([
+        prisma.product.findUnique({ where: { id: item.productId } }),
+        item.variantId ? prisma.productVariant.findUnique({ where: { id: item.variantId } }) : null,
+      ]);
+      if (product) {
+        itemsToVerify.push({ product, variant, quantity: item.quantity, productName: item.productName });
+      }
+    }
+    if (itemsToVerify.length > 0) {
+      await erpSyncService.verifyLiveStock(itemsToVerify);
+    }
+  }
+
   const createdOrder = await prisma.$transaction(async (tx) => {
     let customProduct = null;
     const resolvedItems = [];
@@ -654,6 +672,12 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
     await adminUpiService.markUpiEventLinked(linkedUpiEventId, createdOrder);
   }
 
+  if (deductStock) {
+    erpSyncService
+      .syncOrderStockMovement(createdOrder, 'deduct')
+      .catch((err) => console.warn('ERP WhatsApp order deduct error:', err.message));
+  }
+
   return createdOrder;
 };
 
@@ -784,6 +808,48 @@ const updateWhatsAppOrder = async (orderIdRaw, payload = {}, adminUserId = null)
   const isCod = /cod|cash on delivery/i.test(paymentChannel);
   const dbPaymentMethod = isCod ? 'COD' : 'RAZORPAY';
   const dbPaymentStatus = isCod ? 'PENDING' : paymentStatus === 'PENDING' ? 'PENDING' : 'PAID';
+
+  const preExistingOrder = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      items: {
+        include: {
+          product: true,
+          variant: true,
+        },
+      },
+    },
+  });
+  if (!preExistingOrder) throw new AppError('Order not found.', 404);
+
+  const priorErpDeductLog = await prisma.integrationLog.findFirst({
+    where: {
+      service: 'ERP',
+      referenceType: 'ORDER',
+      referenceId: orderId,
+      status: 'SUCCESS',
+      action: { in: ['STOCK_DEDUCT', 'STOCK_RESTORE'] },
+    },
+    orderBy: { id: 'desc' },
+  });
+  const hadPriorErpDeduct = priorErpDeductLog?.action === 'STOCK_DEDUCT';
+
+  if (deductStock) {
+    const itemsToVerify = [];
+    for (const item of parsedItems) {
+      if (!item.productId || item.productSku === CUSTOM_PRODUCT_SKU) continue;
+      const [product, variant] = await Promise.all([
+        prisma.product.findUnique({ where: { id: item.productId } }),
+        item.variantId ? prisma.productVariant.findUnique({ where: { id: item.variantId } }) : null,
+      ]);
+      if (product) {
+        itemsToVerify.push({ product, variant, quantity: item.quantity, productName: item.productName });
+      }
+    }
+    if (itemsToVerify.length > 0) {
+      await erpSyncService.verifyLiveStock(itemsToVerify);
+    }
+  }
 
   const updatedOrder = await prisma.$transaction(async (tx) => {
     const existing = await tx.order.findUnique({
@@ -1021,6 +1087,27 @@ const updateWhatsAppOrder = async (orderIdRaw, payload = {}, adminUserId = null)
 
   if (linkedUpiEventId) {
     await adminUpiService.markUpiEventLinked(linkedUpiEventId, updatedOrder);
+  }
+
+  if (hadPriorErpDeduct && preExistingOrder?.items?.length > 0) {
+    const priorItems = preExistingOrder.items
+      .filter((it) => it.productSku !== CUSTOM_PRODUCT_SKU)
+      .map((it) => ({
+        erpVariantId: it.variant?.erpVariantId || it.product?.erpVariantId || null,
+        barcode: it.variant?.barcode || it.product?.barcode || null,
+        sku: it.variant?.sku || it.productSku || it.product?.sku || null,
+        quantity: it.quantity,
+      }));
+    if (priorItems.length > 0) {
+      await erpSyncService
+        .syncExplicitStockMovement(updatedOrder.id, 'restore', priorItems)
+        .catch((err) => console.warn('ERP WhatsApp edit restore error:', err.message));
+    }
+  }
+  if (deductStock) {
+    erpSyncService
+      .syncOrderStockMovement(updatedOrder, 'deduct', { force: true })
+      .catch((err) => console.warn('ERP WhatsApp edit deduct error:', err.message));
   }
 
   return updatedOrder;
@@ -1387,6 +1474,48 @@ const scanDispatchBarcode = async (rawCode = '', rawWeightKg = null) => {
   }
 
   const now = new Date();
+  const preExistingOrder = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      items: {
+        include: {
+          product: true,
+          variant: true,
+        },
+      },
+    },
+  });
+  if (!preExistingOrder) throw new AppError('Order not found.', 404);
+
+  const priorErpDeductLog = await prisma.integrationLog.findFirst({
+    where: {
+      service: 'ERP',
+      referenceType: 'ORDER',
+      referenceId: orderId,
+      status: 'SUCCESS',
+      action: { in: ['STOCK_DEDUCT', 'STOCK_RESTORE'] },
+    },
+    orderBy: { id: 'desc' },
+  });
+  const hadPriorErpDeduct = priorErpDeductLog?.action === 'STOCK_DEDUCT';
+
+  if (deductStock) {
+    const itemsToVerify = [];
+    for (const item of parsedItems) {
+      if (!item.productId || item.productSku === CUSTOM_PRODUCT_SKU) continue;
+      const [product, variant] = await Promise.all([
+        prisma.product.findUnique({ where: { id: item.productId } }),
+        item.variantId ? prisma.productVariant.findUnique({ where: { id: item.variantId } }) : null,
+      ]);
+      if (product) {
+        itemsToVerify.push({ product, variant, quantity: item.quantity, productName: item.productName });
+      }
+    }
+    if (itemsToVerify.length > 0) {
+      await erpSyncService.verifyLiveStock(itemsToVerify);
+    }
+  }
+
   const updatedOrder = await prisma.$transaction(async (tx) => {
     const existingShipment = await tx.shipment.findUnique({ where: { orderId: order.id } });
     if (existingShipment) {

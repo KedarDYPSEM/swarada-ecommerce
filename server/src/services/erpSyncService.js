@@ -1,0 +1,891 @@
+const prisma = require('../config/database');
+const { AppError } = require('../middleware/errorHandler');
+
+const getErpConfig = () => {
+  const rawUrl = process.env.ERP_API_URL || '';
+  const apiUrl = rawUrl.trim().replace(/\/+$/, '');
+  const syncSecret = (process.env.ERP_SYNC_SECRET || '').trim();
+  return {
+    apiUrl,
+    syncSecret,
+    isConfigured: Boolean(apiUrl && syncSecret),
+  };
+};
+
+const normalizeStr = (val) => {
+  if (val === undefined || val === null) return null;
+  const trimmed = String(val).trim();
+  return trimmed !== '' ? trimmed : null;
+};
+
+const parseStockInt = (val) => {
+  if (val === undefined || val === null || val === '') return null;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return null;
+  return Math.max(0, Math.floor(num));
+};
+
+const parseDecimalNumber = (val) => {
+  if (val === undefined || val === null || val === '') return null;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0) return null;
+  return Math.round(num * 100) / 100;
+};
+
+const normalizeCatalogItem = (item = {}) => {
+  const currentStock = parseStockInt(item.currentStock ?? item.stock ?? item.quantity) ?? 0;
+  const availableStock = parseStockInt(item.availableStock ?? item.currentStock ?? item.stock ?? item.quantity) ?? 0;
+  const sellingPrice = parseDecimalNumber(item.sellingPrice ?? item.price) ?? 0;
+  const mrp = parseDecimalNumber(item.mrp) ?? sellingPrice;
+  const gstRate = parseDecimalNumber(item.gstRate);
+
+  return {
+    erpProductId: normalizeStr(item.erpProductId ?? item.productId),
+    erpVariantId: normalizeStr(item.erpVariantId ?? item.variantId),
+    name: normalizeStr(item.name ?? item.productName) || '',
+    variantName: normalizeStr(item.variantName ?? item.variantValue) || '',
+    productCode: normalizeStr(item.productCode) || '',
+    sku: normalizeStr(item.sku) || '',
+    barcode: normalizeStr(item.barcode) || '',
+    sellingPrice,
+    mrp,
+    categoryName: normalizeStr(item.categoryName) || '',
+    brandName: normalizeStr(item.brandName) || '',
+    hsnCode: normalizeStr(item.hsnCode) || '',
+    gstRate: gstRate !== null ? gstRate : 5,
+    currentStock,
+    availableStock,
+  };
+};
+
+/**
+ * Proxy GET ${ERP_API_URL}/api/sync/catalog for the Admin Portal picker.
+ */
+const fetchErpCatalog = async (query = {}) => {
+  const { apiUrl, syncSecret, isConfigured } = getErpConfig();
+  if (!isConfigured) {
+    throw new AppError('ERP integration is not configured (missing ERP_API_URL or ERP_SYNC_SECRET).', 500);
+  }
+
+  const targetUrl = new URL(`${apiUrl}/api/sync/catalog`);
+  if (query.search && String(query.search).trim()) {
+    targetUrl.searchParams.set('search', String(query.search).trim());
+  }
+  if (query.limit) {
+    targetUrl.searchParams.set('limit', String(query.limit));
+  }
+  if (query.page) {
+    targetUrl.searchParams.set('page', String(query.page));
+  }
+
+  let response;
+  try {
+    response = await fetch(targetUrl.toString(), {
+      method: 'GET',
+      headers: {
+        'x-sync-secret': syncSecret,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (err) {
+    throw new AppError(`Failed to reach ERP server: ${err.message}`, 502);
+  }
+
+  const rawText = await response.text();
+  let json = null;
+  try {
+    json = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    json = null;
+  }
+
+  if (!response.ok) {
+    const errMsg = json?.message || json?.error || rawText || `HTTP ${response.status}`;
+    throw new AppError(`ERP catalog request failed: ${errMsg}`, response.status >= 500 ? 502 : response.status);
+  }
+
+  const rawItems = Array.isArray(json)
+    ? json
+    : Array.isArray(json?.items)
+    ? json.items
+    : Array.isArray(json?.data)
+    ? json.data
+    : Array.isArray(json?.catalog)
+    ? json.catalog
+    : [];
+
+  let items = rawItems.map(normalizeCatalogItem);
+
+  if (query.search && String(query.search).trim()) {
+    const q = String(query.search).trim().toLowerCase();
+    items = items.filter(
+      (it) =>
+        it.name.toLowerCase().includes(q) ||
+        it.variantName.toLowerCase().includes(q) ||
+        it.barcode.toLowerCase().includes(q) ||
+        it.sku.toLowerCase().includes(q) ||
+        it.productCode.toLowerCase().includes(q) ||
+        it.categoryName.toLowerCase().includes(q)
+    );
+  }
+
+  return items;
+};
+
+const extractStockArrayFromResponse = (json) => {
+  if (!json) return [];
+  if (Array.isArray(json)) return json;
+  if (Array.isArray(json.items)) return json.items;
+  if (Array.isArray(json.data)) return json.data;
+  if (Array.isArray(json.stocks)) return json.stocks;
+
+  const mapSource = json.stock && typeof json.stock === 'object' ? json.stock : typeof json === 'object' ? json : null;
+  if (mapSource) {
+    return Object.entries(mapSource)
+      .filter(([key]) => !['success', 'status', 'message'].includes(key))
+      .map(([barcodeKey, val]) =>
+        typeof val === 'object' && val !== null
+          ? { barcode: val.barcode || barcodeKey, ...val }
+          : { barcode: barcodeKey, availableStock: val, currentStock: val }
+      );
+  }
+  return [];
+};
+
+/**
+ * Sync local stock for a single Product or ProductVariant from live ERP stock check.
+ */
+const syncLocalStockFromVerification = async (item, availableStock) => {
+  try {
+    if (item.variant?.id) {
+      const updatedVariant = await prisma.productVariant.update({
+        where: { id: item.variant.id },
+        data: { stockQuantity: availableStock },
+      });
+      const allVariants = await prisma.productVariant.findMany({
+        where: { productId: updatedVariant.productId },
+        select: { stockQuantity: true },
+      });
+      const totalStock = allVariants.reduce((sum, v) => sum + (v.stockQuantity || 0), 0);
+      await prisma.product.update({
+        where: { id: updatedVariant.productId },
+        data: { stockQuantity: totalStock },
+      });
+      await prisma.inventory.updateMany({
+        where: { productId: updatedVariant.productId },
+        data: { quantity: totalStock },
+      });
+    } else if (item.product?.id) {
+      await prisma.product.update({
+        where: { id: item.product.id },
+        data: { stockQuantity: availableStock },
+      });
+      await prisma.inventory.updateMany({
+        where: { productId: item.product.id },
+        data: { quantity: availableStock },
+      });
+    }
+  } catch (err) {
+    console.warn('[ERP Stock Verify] Local stock sync note:', err.message);
+  }
+};
+
+/**
+ * Verify live stock with ERP before confirming checkout.
+ * Items should have { product, variant, quantity, productName }.
+ */
+const verifyLiveStock = async (items = []) => {
+  const { apiUrl, syncSecret, isConfigured } = getErpConfig();
+  if (!isConfigured || !Array.isArray(items) || items.length === 0) {
+    return { checked: false, skippedReason: !isConfigured ? 'ERP_NOT_CONFIGURED' : 'NO_ITEMS', results: [] };
+  }
+
+  const erpItems = items.filter((item) => {
+    const sku = item.variant?.sku || item.product?.sku || item.productSku;
+    if (sku === 'WA-CUSTOM') return false;
+    const barcode = normalizeStr(item.variant?.barcode || item.product?.barcode);
+    return Boolean(barcode);
+  });
+
+  if (erpItems.length === 0) {
+    return { checked: false, skippedReason: 'NO_ERP_BARCODES', results: [] };
+  }
+
+  const barcodes = Array.from(
+    new Set(erpItems.map((it) => normalizeStr(it.variant?.barcode || it.product?.barcode)).filter(Boolean))
+  );
+
+  const targetUrl = `${apiUrl}/api/sync/stock?barcodes=${encodeURIComponent(barcodes.join(','))}`;
+
+  let response;
+  try {
+    response = await fetch(targetUrl, {
+      method: 'GET',
+      headers: {
+        'x-sync-secret': syncSecret,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (err) {
+    await prisma.integrationLog
+      .create({
+        data: {
+          service: 'ERP',
+          action: 'STOCK_VERIFY',
+          status: 'FAILED',
+          requestData: { barcodes },
+          errorMessage: err.message,
+        },
+      })
+      .catch(() => {});
+
+    if (process.env.ERP_STRICT_STOCK_CHECK === 'true') {
+      throw new AppError('Unable to verify live stock with ERP inventory. Please try again shortly.', 503);
+    }
+    console.warn('[ERP Stock Verify] Network error, falling back to local stock:', err.message);
+    return { checked: false, skippedReason: 'ERP_UNREACHABLE', results: [] };
+  }
+
+  const rawText = await response.text();
+  let json = null;
+  try {
+    json = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    json = null;
+  }
+
+  if (!response.ok) {
+    const errMsg = json?.message || json?.error || rawText || `HTTP ${response.status}`;
+    await prisma.integrationLog
+      .create({
+        data: {
+          service: 'ERP',
+          action: 'STOCK_VERIFY',
+          status: 'FAILED',
+          requestData: { barcodes },
+          responseData: json || { rawText },
+          errorMessage: errMsg,
+        },
+      })
+      .catch(() => {});
+
+    if (process.env.ERP_STRICT_STOCK_CHECK === 'true') {
+      throw new AppError(`Live stock check failed: ${errMsg}`, 502);
+    }
+    console.warn('[ERP Stock Verify] ERP returned error, falling back to local stock:', errMsg);
+    return { checked: false, skippedReason: 'ERP_HTTP_ERROR', results: [] };
+  }
+
+  const stockRows = extractStockArrayFromResponse(json);
+  const byBarcode = new Map();
+  const byErpVariantId = new Map();
+  const bySku = new Map();
+
+  for (const row of stockRows) {
+    const b = normalizeStr(row.barcode);
+    const vId = normalizeStr(row.erpVariantId ?? row.variantId);
+    const s = normalizeStr(row.sku);
+    if (b) byBarcode.set(b, row);
+    if (vId) byErpVariantId.set(vId, row);
+    if (s) bySku.set(s, row);
+  }
+
+  const results = [];
+  for (const item of erpItems) {
+    const barcode = normalizeStr(item.variant?.barcode || item.product?.barcode);
+    const erpVariantId = normalizeStr(item.variant?.erpVariantId || item.product?.erpVariantId);
+    const sku = normalizeStr(item.variant?.sku || item.product?.sku || item.productSku);
+
+    const matched =
+      (erpVariantId && byErpVariantId.get(erpVariantId)) ||
+      (barcode && byBarcode.get(barcode)) ||
+      (sku && bySku.get(sku)) ||
+      null;
+
+    if (!matched) {
+      results.push({ barcode, sku, status: 'NOT_RETURNED' });
+      continue;
+    }
+
+    const availableStock = parseStockInt(
+      matched.availableStock ?? matched.currentStock ?? matched.stock ?? matched.quantity
+    );
+
+    if (availableStock !== null) {
+      await syncLocalStockFromVerification(item, availableStock);
+      if (availableStock < item.quantity) {
+        const displayName = item.product?.name || item.productName || 'Saree';
+        const shadeLabel = item.variant?.variantValue ? ` (${item.variant.variantValue})` : '';
+        throw new AppError(
+          `Insufficient live stock for "${displayName}"${shadeLabel}. Only ${availableStock} piece(s) available in store inventory.`,
+          400
+        );
+      }
+      results.push({ barcode, sku, availableStock, requested: item.quantity, status: 'OK' });
+    }
+  }
+
+  await prisma.integrationLog
+    .create({
+      data: {
+        service: 'ERP',
+        action: 'STOCK_VERIFY',
+        status: 'SUCCESS',
+        requestData: { barcodes },
+        responseData: { results },
+      },
+    })
+    .catch(() => {});
+
+  return { checked: true, results };
+};
+
+/**
+ * Push stock movement (deduct or restore) for an order to ERP.
+ */
+const syncOrderStockMovement = async (orderOrId, mode = 'deduct', options = {}) => {
+  const { apiUrl, syncSecret, isConfigured } = getErpConfig();
+  if (!isConfigured) {
+    return { skipped: true, reason: 'ERP_NOT_CONFIGURED' };
+  }
+
+  if (mode !== 'deduct' && mode !== 'restore') {
+    throw new AppError(`Invalid ERP stock movement mode: ${mode}`, 400);
+  }
+
+  let order = typeof orderOrId === 'object' && orderOrId !== null ? orderOrId : null;
+  const orderId = order ? order.id : parseInt(orderOrId, 10);
+
+  if (!orderId || isNaN(orderId)) {
+    return { skipped: true, reason: 'INVALID_ORDER_ID' };
+  }
+
+  // Ensure order items include product and variant metadata
+  const hasRichItems =
+    order &&
+    Array.isArray(order.items) &&
+    order.items.every((it) => it.product !== undefined);
+
+  if (!hasRichItems) {
+    order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        items: {
+          include: {
+            product: true,
+            variant: true,
+          },
+        },
+      },
+    });
+  }
+
+  if (!order || !Array.isArray(order.items) || order.items.length === 0) {
+    return { skipped: true, reason: 'ORDER_OR_ITEMS_NOT_FOUND' };
+  }
+
+  const movementItems = [];
+  for (const item of order.items) {
+    const sku = normalizeStr(item.variant?.sku || item.productSku || item.product?.sku);
+    if (sku === 'WA-CUSTOM' || item.product?.sku === 'WA-CUSTOM') continue;
+
+    const erpVariantId = normalizeStr(item.variant?.erpVariantId || item.product?.erpVariantId);
+    const barcode = normalizeStr(item.variant?.barcode || item.product?.barcode);
+
+    if (!erpVariantId && !barcode && !sku) continue;
+
+    movementItems.push({
+      erpVariantId: erpVariantId || null,
+      barcode: barcode || null,
+      sku: sku || null,
+      quantity: Math.max(1, parseInt(item.quantity, 10) || 1),
+    });
+  }
+
+  if (movementItems.length === 0) {
+    return { skipped: true, reason: 'NO_SYNCABLE_ITEMS' };
+  }
+
+  // Idempotency guard via IntegrationLog
+  if (!options.force) {
+    const lastMovementLog = await prisma.integrationLog.findFirst({
+      where: {
+        service: 'ERP',
+        referenceType: 'ORDER',
+        referenceId: order.id,
+        status: 'SUCCESS',
+        action: { in: ['STOCK_DEDUCT', 'STOCK_RESTORE'] },
+      },
+      orderBy: { id: 'desc' },
+    });
+
+    if (mode === 'deduct' && lastMovementLog?.action === 'STOCK_DEDUCT') {
+      return { skipped: true, reason: 'ALREADY_DEDUCTED' };
+    }
+    if (mode === 'restore') {
+      if (lastMovementLog?.action === 'STOCK_RESTORE') {
+        return { skipped: true, reason: 'ALREADY_RESTORED' };
+      }
+      if (!lastMovementLog && (options.previousStatus === 'PENDING_PAYMENT' || options.onlyIfDeducted)) {
+        return { skipped: true, reason: 'NOT_PREVIOUSLY_DEDUCTED' };
+      }
+    }
+  }
+
+  const payload = {
+    externalOrderId: order.id,
+    source: 'WEBSITE',
+    mode,
+    items: movementItems,
+  };
+
+  const actionName = mode === 'restore' ? 'STOCK_RESTORE' : 'STOCK_DEDUCT';
+  let responseData = null;
+  let errorMessage = null;
+  let status = 'FAILED';
+
+  try {
+    const response = await fetch(`${apiUrl}/api/sync/stock-movement`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-sync-secret': syncSecret,
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    });
+
+    const rawText = await response.text();
+    try {
+      responseData = rawText ? JSON.parse(rawText) : { httpStatus: response.status };
+    } catch {
+      responseData = { rawText, httpStatus: response.status };
+    }
+
+    if (response.ok) {
+      status = 'SUCCESS';
+    } else {
+      errorMessage = responseData?.message || responseData?.error || `HTTP ${response.status}`;
+    }
+  } catch (err) {
+    errorMessage = err.message;
+  }
+
+  await prisma.integrationLog
+    .create({
+      data: {
+        service: 'ERP',
+        action: actionName,
+        referenceType: 'ORDER',
+        referenceId: order.id,
+        status,
+        requestData: payload,
+        responseData,
+        errorMessage,
+      },
+    })
+    .catch((logErr) => console.warn('[ERP Stock Movement] Failed to write IntegrationLog:', logErr.message));
+
+  if (status !== 'SUCCESS') {
+    console.warn(`[ERP Stock Movement] ${mode} failed for order #${order.orderNumber || order.id}: ${errorMessage}`);
+  }
+
+  return {
+    success: status === 'SUCCESS',
+    mode,
+    orderId: order.id,
+    itemsCount: movementItems.length,
+    responseData,
+    errorMessage,
+  };
+};
+
+/**
+ * Sync specific item list directly (e.g. restoring old items when a WhatsApp order is edited).
+ */
+const syncExplicitStockMovement = async (externalOrderId, mode, rawItems = []) => {
+  const { apiUrl, syncSecret, isConfigured } = getErpConfig();
+  if (!isConfigured || !Array.isArray(rawItems) || rawItems.length === 0) {
+    return { skipped: true };
+  }
+
+  const items = rawItems
+    .filter((it) => it && it.sku !== 'WA-CUSTOM' && (it.erpVariantId || it.barcode || it.sku))
+    .map((it) => ({
+      erpVariantId: normalizeStr(it.erpVariantId),
+      barcode: normalizeStr(it.barcode),
+      sku: normalizeStr(it.sku),
+      quantity: Math.max(1, parseInt(it.quantity, 10) || 1),
+    }));
+
+  if (items.length === 0) {
+    return { skipped: true };
+  }
+
+  const payload = {
+    externalOrderId,
+    source: 'WEBSITE',
+    mode,
+    items,
+  };
+
+  let responseData = null;
+  let errorMessage = null;
+  let status = 'FAILED';
+
+  try {
+    const response = await fetch(`${apiUrl}/api/sync/stock-movement`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-sync-secret': syncSecret,
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    });
+    const rawText = await response.text();
+    try {
+      responseData = rawText ? JSON.parse(rawText) : { httpStatus: response.status };
+    } catch {
+      responseData = { rawText, httpStatus: response.status };
+    }
+    if (response.ok) status = 'SUCCESS';
+    else errorMessage = responseData?.message || responseData?.error || `HTTP ${response.status}`;
+  } catch (err) {
+    errorMessage = err.message;
+  }
+
+  await prisma.integrationLog
+    .create({
+      data: {
+        service: 'ERP',
+        action: mode === 'restore' ? 'STOCK_RESTORE' : 'STOCK_DEDUCT',
+        referenceType: 'ORDER',
+        referenceId: typeof externalOrderId === 'number' ? externalOrderId : null,
+        status,
+        requestData: payload,
+        responseData,
+        errorMessage,
+      },
+    })
+    .catch(() => {});
+
+  return { success: status === 'SUCCESS', responseData, errorMessage };
+};
+
+/**
+ * Process incoming ERP webhook:
+ * { event: 'STOCK_UPDATED' | 'PRODUCT_UPDATED' | 'FULL_CATALOG_SYNC', items: [...] }
+ */
+const processErpWebhook = async (payload = {}) => {
+  const event = normalizeStr(payload.event) || 'STOCK_UPDATED';
+  const items = payload.items;
+
+  if (!Array.isArray(items)) {
+    throw new AppError('Webhook payload must contain an "items" array.', 400);
+  }
+
+  const results = [];
+
+  for (const rawItem of items) {
+    if (!rawItem || typeof rawItem !== 'object') continue;
+
+    const erpProductId = normalizeStr(rawItem.erpProductId);
+    const erpVariantId = normalizeStr(rawItem.erpVariantId);
+    const barcode = normalizeStr(rawItem.barcode);
+    const sku = normalizeStr(rawItem.sku);
+
+    const hasAvailableStock =
+      rawItem.availableStock !== undefined && rawItem.availableStock !== null && rawItem.availableStock !== '';
+    const newStock = parseStockInt(hasAvailableStock ? rawItem.availableStock : rawItem.currentStock);
+    const newSellingPrice = parseDecimalNumber(rawItem.sellingPrice);
+    const newMrp = parseDecimalNumber(rawItem.mrp);
+
+    // 1. Match ProductVariant by erpVariantId, fallback barcode, fallback sku
+    let matchedVariants = [];
+    if (erpVariantId) {
+      matchedVariants = await prisma.productVariant.findMany({
+        where: { erpVariantId },
+        include: { product: true },
+      });
+    }
+    if (matchedVariants.length === 0 && barcode) {
+      matchedVariants = await prisma.productVariant.findMany({
+        where: { barcode },
+        include: { product: true },
+      });
+    }
+    if (matchedVariants.length === 0 && sku) {
+      matchedVariants = await prisma.productVariant.findMany({
+        where: { sku },
+        include: { product: true },
+      });
+    }
+
+    if (matchedVariants.length > 0) {
+      for (const variant of matchedVariants) {
+        const product = variant.product;
+        const oldVariantStock = variant.stockQuantity;
+        const targetVariantStock = newStock !== null ? newStock : oldVariantStock;
+
+        await prisma.$transaction(async (tx) => {
+          const variantUpdate = {};
+          if (newStock !== null) variantUpdate.stockQuantity = targetVariantStock;
+          if (erpProductId && !variant.erpProductId) variantUpdate.erpProductId = erpProductId;
+          if (erpVariantId && !variant.erpVariantId) variantUpdate.erpVariantId = erpVariantId;
+          if (barcode && !variant.barcode) variantUpdate.barcode = barcode;
+
+          if (Object.keys(variantUpdate).length > 0) {
+            await tx.productVariant.update({
+              where: { id: variant.id },
+              data: variantUpdate,
+            });
+          }
+
+          const allVariants = await tx.productVariant.findMany({
+            where: { productId: product.id },
+            select: { stockQuantity: true },
+          });
+          const totalProductStock = allVariants.reduce((sum, v) => sum + (v.stockQuantity || 0), 0);
+
+          const productUpdate = {
+            stockQuantity: totalProductStock,
+          };
+          if (newSellingPrice !== null) productUpdate.sellingPrice = newSellingPrice;
+          if (newMrp !== null) productUpdate.mrp = newMrp;
+          if (erpProductId && !product.erpProductId) productUpdate.erpProductId = erpProductId;
+
+          await tx.product.update({
+            where: { id: product.id },
+            data: productUpdate,
+          });
+
+          await tx.inventory.upsert({
+            where: { productId: product.id },
+            update: {
+              quantity: totalProductStock,
+              lastRestockAt: targetVariantStock > oldVariantStock ? new Date() : undefined,
+            },
+            create: {
+              productId: product.id,
+              quantity: totalProductStock,
+              reservedQuantity: 0,
+              lastRestockAt: new Date(),
+            },
+          });
+
+          const stockDiff = targetVariantStock - oldVariantStock;
+          if (stockDiff !== 0) {
+            await tx.inventoryMovement.create({
+              data: {
+                productId: product.id,
+                variantId: variant.id,
+                movementType: 'ADJUSTMENT',
+                quantity: stockDiff,
+                balanceAfter: totalProductStock,
+                referenceType: 'ERP_WEBHOOK',
+                notes: `ERP ${event}: variant "${variant.variantValue}" stock ${oldVariantStock} -> ${targetVariantStock}`,
+              },
+            });
+          }
+        });
+
+        results.push({
+          type: 'VARIANT',
+          id: variant.id,
+          productId: product.id,
+          erpVariantId: erpVariantId || variant.erpVariantId,
+          barcode: barcode || variant.barcode,
+          sku: sku || variant.sku,
+          oldStock: oldVariantStock,
+          newStock: targetVariantStock,
+          sellingPrice: newSellingPrice,
+          mrp: newMrp,
+          status: 'UPDATED',
+        });
+      }
+      continue;
+    }
+
+    // 2. Fallback: match Product directly by erpVariantId -> barcode -> sku
+    let product = null;
+    if (erpVariantId) {
+      product = await prisma.product.findFirst({ where: { erpVariantId } });
+    }
+    if (!product && barcode) {
+      product = await prisma.product.findFirst({ where: { barcode } });
+    }
+    if (!product && sku) {
+      product = await prisma.product.findFirst({ where: { sku } });
+    }
+
+    if (!product) {
+      results.push({
+        erpProductId,
+        erpVariantId,
+        barcode,
+        sku,
+        status: 'NOT_FOUND',
+      });
+      continue;
+    }
+
+    const oldStock = product.stockQuantity;
+    const targetStock = newStock !== null ? newStock : oldStock;
+
+    await prisma.$transaction(async (tx) => {
+      const productUpdate = {};
+      if (newStock !== null) productUpdate.stockQuantity = targetStock;
+      if (newSellingPrice !== null) productUpdate.sellingPrice = newSellingPrice;
+      if (newMrp !== null) productUpdate.mrp = newMrp;
+      if (erpProductId && !product.erpProductId) productUpdate.erpProductId = erpProductId;
+      if (erpVariantId && !product.erpVariantId) productUpdate.erpVariantId = erpVariantId;
+
+      if (Object.keys(productUpdate).length > 0) {
+        await tx.product.update({
+          where: { id: product.id },
+          data: productUpdate,
+        });
+      }
+
+      if (newStock !== null) {
+        await tx.inventory.upsert({
+          where: { productId: product.id },
+          update: {
+            quantity: targetStock,
+            lastRestockAt: targetStock > oldStock ? new Date() : undefined,
+          },
+          create: {
+            productId: product.id,
+            quantity: targetStock,
+            reservedQuantity: 0,
+            lastRestockAt: new Date(),
+          },
+        });
+
+        const diff = targetStock - oldStock;
+        if (diff !== 0) {
+          await tx.inventoryMovement.create({
+            data: {
+              productId: product.id,
+              movementType: 'ADJUSTMENT',
+              quantity: diff,
+              balanceAfter: targetStock,
+              referenceType: 'ERP_WEBHOOK',
+              notes: `ERP ${event}: product stock ${oldStock} -> ${targetStock}`,
+            },
+          });
+        }
+      }
+    });
+
+    results.push({
+      type: 'PRODUCT',
+      id: product.id,
+      erpVariantId: erpVariantId || product.erpVariantId,
+      barcode: barcode || product.barcode,
+      sku: sku || product.sku,
+      oldStock,
+      newStock: targetStock,
+      sellingPrice: newSellingPrice,
+      mrp: newMrp,
+      status: 'UPDATED',
+    });
+  }
+
+  const updatedCount = results.filter((r) => r.status === 'UPDATED').length;
+  const notFoundCount = results.filter((r) => r.status === 'NOT_FOUND').length;
+
+  await prisma.integrationLog
+    .create({
+      data: {
+        service: 'ERP',
+        action: event,
+        status: 'SUCCESS',
+        requestData: { event, totalItems: items.length },
+        responseData: { updatedCount, notFoundCount, results: results.slice(0, 100) },
+      },
+    })
+    .catch(() => {});
+
+  return {
+    success: true,
+    event,
+    totalReceived: items.length,
+    updatedCount,
+    notFoundCount,
+    results,
+  };
+};
+
+/**
+ * Idempotently ensure ERP columns/indexes exist on MySQL in environments
+ * where automated deploys run `prisma generate` without `prisma db push`.
+ */
+const ensureErpSchemaColumns = async () => {
+  try {
+    const existingCols = await prisma.$queryRawUnsafe(`
+      SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE
+      FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME IN ('products', 'product_variants', 'orders')
+    `);
+
+    const hasCol = (table, col) =>
+      existingCols.some((r) => r.TABLE_NAME === table && r.COLUMN_NAME === col);
+
+    const alters = [];
+    if (!hasCol('products', 'erp_product_id')) {
+      alters.push('ALTER TABLE products ADD COLUMN erp_product_id VARCHAR(191) NULL');
+      alters.push('CREATE INDEX products_erp_product_id_idx ON products(erp_product_id)');
+    }
+    if (!hasCol('products', 'erp_variant_id')) {
+      alters.push('ALTER TABLE products ADD COLUMN erp_variant_id VARCHAR(191) NULL');
+      alters.push('CREATE INDEX products_erp_variant_id_idx ON products(erp_variant_id)');
+    }
+    if (!hasCol('product_variants', 'erp_product_id')) {
+      alters.push('ALTER TABLE product_variants ADD COLUMN erp_product_id VARCHAR(191) NULL');
+      alters.push('CREATE INDEX product_variants_erp_product_id_idx ON product_variants(erp_product_id)');
+    }
+    if (!hasCol('product_variants', 'erp_variant_id')) {
+      alters.push('ALTER TABLE product_variants ADD COLUMN erp_variant_id VARCHAR(191) NULL');
+      alters.push('CREATE INDEX product_variants_erp_variant_id_idx ON product_variants(erp_variant_id)');
+    }
+    if (!hasCol('product_variants', 'barcode')) {
+      alters.push('ALTER TABLE product_variants ADD COLUMN barcode VARCHAR(191) NULL');
+      alters.push('CREATE INDEX product_variants_barcode_idx ON product_variants(barcode)');
+    }
+
+    const orderStatusCol = existingCols.find(
+      (r) => r.TABLE_NAME === 'orders' && r.COLUMN_NAME === 'status'
+    );
+    if (orderStatusCol && !String(orderStatusCol.COLUMN_TYPE || '').includes('RETURNED')) {
+      alters.push(
+        "ALTER TABLE orders MODIFY COLUMN status ENUM('PENDING_PAYMENT','CONFIRMED','PROCESSING','PACKED','SHIPPED','OUT_FOR_DELIVERY','DELIVERED','CANCELLED','RETURNED','REFUNDED') NOT NULL DEFAULT 'PENDING_PAYMENT'"
+      );
+    }
+
+    for (const sql of alters) {
+      await prisma.$executeRawUnsafe(sql);
+    }
+    if (alters.length > 0) {
+      console.log(`✅ [ERP Schema] Applied ${alters.length} schema update(s) to database.`);
+    }
+  } catch (err) {
+    console.warn('⚠️ [ERP Schema] Auto-migration check notice:', err.message);
+  }
+};
+
+module.exports = {
+  getErpConfig,
+  fetchErpCatalog,
+  verifyLiveStock,
+  syncOrderStockMovement,
+  syncExplicitStockMovement,
+  processErpWebhook,
+  ensureErpSchemaColumns,
+};

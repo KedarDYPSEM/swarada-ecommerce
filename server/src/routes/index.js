@@ -16,6 +16,7 @@ const reviewRoutes = require('./reviewRoutes');
 const uploadRoutes = require('./uploadRoutes');
 const settingsRoutes = require('./settingsRoutes');
 const billingListenerRoutes = require('./billingListenerRoutes');
+const syncRoutes = require('./syncRoutes');
 
 const router = express.Router();
 
@@ -37,6 +38,7 @@ router.use('/payment', paymentRoutes);
 router.use('/shipping', shippingRoutes);
 router.use('/integrations/vyapar', vyaparRoutes);
 router.use('/billing-listener', billingListenerRoutes);
+router.use('/sync', syncRoutes);
 
 // Health check endpoint
 router.get('/health', (req, res) => {

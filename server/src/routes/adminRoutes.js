@@ -11,6 +11,7 @@ const adminBanner = require('../controllers/adminBannerController');
 const reviewController = require('../controllers/reviewController');
 const reportController = require('../controllers/reportController');
 const adminBilling = require('../controllers/adminBillingController');
+const erpSyncController = require('../controllers/erpSyncController');
 
 const router = express.Router();
 
@@ -24,6 +25,7 @@ router.patch('/notifications/read-all', adminDashboard.markAllNotificationsRead)
 router.patch('/notifications/:id/read', adminDashboard.markNotificationRead);
 
 // Products
+router.get('/erp-catalog', erpSyncController.getErpCatalog);
 router.get('/products', adminProduct.listProducts);
 router.post('/products/clear-handloom-tags', adminProduct.clearAutoHandloomTags);
 router.post('/products', adminProduct.createProduct);

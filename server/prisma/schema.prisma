@@ -115,6 +115,8 @@ model Category {
 
 model Product {
   id                  Int               @id @default(autoincrement())
+  erpProductId        String?           @map("erp_product_id")
+  erpVariantId        String?           @map("erp_variant_id")
   name                String
   slug                String            @unique
   sku                 String            @unique
@@ -155,6 +157,9 @@ model Product {
   couponProducts     CouponProduct[]
 
   @@map("products")
+  @@index([erpProductId])
+  @@index([erpVariantId])
+  @@index([barcode])
   @@index([sku])
   @@index([slug])
   @@index([isActive])
@@ -193,11 +198,14 @@ model ProductCategory {
 model ProductVariant {
   id              Int      @id @default(autoincrement())
   productId       Int      @map("product_id")
+  erpProductId    String?  @map("erp_product_id")
+  erpVariantId    String?  @map("erp_variant_id")
   variantName     String   @map("variant_name") // e.g., "Color", "Size"
   variantValue    String   @map("variant_value") // e.g., "Wine Red", "M"
   colorCode       String?  @map("color_code") // e.g., "#800020"
   imageUrl        String?  @map("image_url") @db.Text // Separate image for this color
   sku             String   @unique
+  barcode         String?
   priceAdjustment Decimal  @default(0.00) @db.Decimal(10, 2) @map("price_adjustment")
   stockQuantity   Int      @default(0) @map("stock_quantity")
   isActive        Boolean  @default(true) @map("is_active")
@@ -211,6 +219,9 @@ model ProductVariant {
 
   @@map("product_variants")
   @@index([productId])
+  @@index([erpProductId])
+  @@index([erpVariantId])
+  @@index([barcode])
   @@index([sku])
 }
 
@@ -349,6 +360,7 @@ enum OrderStatus {
   OUT_FOR_DELIVERY
   DELIVERED
   CANCELLED
+  RETURNED
   REFUNDED
 }
 

@@ -13,6 +13,12 @@ import {
   Sparkles,
   Palette,
   Video,
+  Database,
+  Search,
+  RefreshCw,
+  Lock,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import adminService from '../../services/adminService';
@@ -32,8 +38,19 @@ export const ProductForm = () => {
   const [newLabelInput, setNewLabelInput] = useState('');
   const variantRefs = useRef([]);
 
+  // ERP Main Inventory Picker State
+  const [erpPickerOpen, setErpPickerOpen] = useState(false);
+  const [erpCatalog, setErpCatalog] = useState([]);
+  const [erpLoading, setErpLoading] = useState(false);
+  const [erpError, setErpError] = useState('');
+  const [erpSearch, setErpSearch] = useState('');
+
   // Form State
   const [formData, setFormData] = useState({
+    erpProductId: '',
+    erpVariantId: '',
+    erpCurrentStock: null,
+    erpAvailableStock: null,
     name: '',
     slug: '',
     sku: '',
@@ -114,6 +131,10 @@ export const ProductForm = () => {
             }
 
             setFormData({
+              erpProductId: p.erpProductId || '',
+              erpVariantId: p.erpVariantId || '',
+              erpCurrentStock: p.stockQuantity ?? null,
+              erpAvailableStock: p.stockQuantity ?? null,
               name: p.name || '',
               slug: p.slug || '',
               sku: p.sku || '',
@@ -145,11 +166,14 @@ export const ProductForm = () => {
               images: p.images?.length > 0 ? p.images : [{ url: '', altText: '', isPrimary: true, displayOrder: 0 }],
               variants: p.variants?.map((v) => ({
                 id: v.id,
+                erpProductId: v.erpProductId || '',
+                erpVariantId: v.erpVariantId || '',
                 variantValue: v.variantValue || '',
                 colorCode: v.colorCode || '#FFFFFF',
                 imageUrl: v.imageUrl || '',
                 stockQuantity: v.stockQuantity !== undefined ? v.stockQuantity.toString() : '10',
                 sku: v.sku || '',
+                barcode: v.barcode || '',
               })) || [],
             });
           }
@@ -297,6 +321,134 @@ export const ProductForm = () => {
     });
   };
 
+  const isErpSynced = Boolean(formData.erpProductId || formData.erpVariantId);
+
+  const loadErpCatalog = async (force = false) => {
+    if (!force && erpCatalog.length > 0) return;
+    setErpLoading(true);
+    setErpError('');
+    try {
+      const res = await adminService.getErpCatalog();
+      setErpCatalog(Array.isArray(res?.data) ? res.data : []);
+    } catch (err) {
+      setErpError(err.response?.data?.message || err.message || 'Failed to load ERP main inventory');
+    } finally {
+      setErpLoading(false);
+    }
+  };
+
+  const handleOpenErpPicker = () => {
+    setErpPickerOpen(true);
+    loadErpCatalog(false);
+  };
+
+  const filteredErpItems = React.useMemo(() => {
+    const q = erpSearch.trim().toLowerCase();
+    if (!q) return erpCatalog.slice(0, 60);
+    return erpCatalog
+      .filter(
+        (it) =>
+          (it.name || '').toLowerCase().includes(q) ||
+          (it.variantName || '').toLowerCase().includes(q) ||
+          (it.barcode || '').toLowerCase().includes(q) ||
+          (it.sku || '').toLowerCase().includes(q) ||
+          (it.productCode || '').toLowerCase().includes(q)
+      )
+      .slice(0, 60);
+  }, [erpCatalog, erpSearch]);
+
+  const handleSelectErpItem = (item, includeAllProductVariants = false) => {
+    const siblingItems =
+      includeAllProductVariants && item.erpProductId
+        ? erpCatalog.filter((c) => c.erpProductId && c.erpProductId === item.erpProductId)
+        : [item];
+
+    const matchedCategory = item.categoryName
+      ? categories.find((c) => c.name.toLowerCase() === item.categoryName.toLowerCase())
+      : null;
+
+    setFormData((prev) => {
+      const nextSlug =
+        !isEdit && item.name
+          ? item.name
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '')
+          : prev.slug;
+
+      const mappedVariants = siblingItems.map((it) => {
+        const existingMatch = (prev.variants || []).find(
+          (v) =>
+            (it.erpVariantId && v.erpVariantId === it.erpVariantId) ||
+            (it.barcode && v.barcode === it.barcode) ||
+            (it.sku && v.sku === it.sku)
+        );
+        const avail = it.availableStock !== undefined && it.availableStock !== null ? it.availableStock : (it.currentStock ?? 0);
+        return {
+          id: existingMatch?.id,
+          erpProductId: it.erpProductId || '',
+          erpVariantId: it.erpVariantId || '',
+          variantValue: it.variantName || it.name || 'Standard',
+          colorCode: existingMatch?.colorCode || '#FFFFFF',
+          imageUrl: existingMatch?.imageUrl || '',
+          stockQuantity: String(avail),
+          sku: it.sku || it.productCode || '',
+          barcode: it.barcode || '',
+        };
+      });
+
+      const primaryAvail =
+        item.availableStock !== undefined && item.availableStock !== null
+          ? item.availableStock
+          : (item.currentStock ?? 0);
+      const totalAvail = mappedVariants.reduce((sum, v) => sum + (parseInt(v.stockQuantity, 10) || 0), 0);
+
+      return {
+        ...prev,
+        erpProductId: item.erpProductId || '',
+        erpVariantId: includeAllProductVariants && siblingItems.length > 1 ? '' : (item.erpVariantId || ''),
+        erpCurrentStock: item.currentStock ?? primaryAvail,
+        erpAvailableStock: includeAllProductVariants && siblingItems.length > 1 ? totalAvail : primaryAvail,
+        name: item.name || prev.name,
+        slug: nextSlug,
+        sku:
+          includeAllProductVariants && siblingItems.length > 1
+            ? (item.productCode || item.sku || prev.sku).toUpperCase()
+            : (item.sku || item.productCode || prev.sku).toUpperCase(),
+        barcode:
+          includeAllProductVariants && siblingItems.length > 1
+            ? ''
+            : (item.barcode || ''),
+        sellingPrice: item.sellingPrice !== undefined && item.sellingPrice !== null ? String(item.sellingPrice) : prev.sellingPrice,
+        mrp: item.mrp !== undefined && item.mrp !== null ? String(item.mrp) : prev.mrp,
+        gstRate: item.gstRate !== undefined && item.gstRate !== null ? String(item.gstRate) : prev.gstRate,
+        stockQuantity: String(includeAllProductVariants && siblingItems.length > 1 ? totalAvail : primaryAvail),
+        categoryIds:
+          prev.categoryIds.length === 0 && matchedCategory
+            ? [matchedCategory.id]
+            : prev.categoryIds,
+        variants: mappedVariants,
+      };
+    });
+
+    setErpPickerOpen(false);
+  };
+
+  const handleUnlinkErp = () => {
+    setFormData((prev) => ({
+      ...prev,
+      erpProductId: '',
+      erpVariantId: '',
+      erpCurrentStock: null,
+      erpAvailableStock: null,
+      variants: (prev.variants || []).map((v) => ({
+        ...v,
+        erpProductId: '',
+        erpVariantId: '',
+      })),
+    }));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -305,15 +457,18 @@ export const ProductForm = () => {
     try {
       const validVariants = formData.variants
         ? formData.variants
-            .filter((v) => (v && ((v.variantValue && v.variantValue.trim()) || v.imageUrl)))
+            .filter((v) => (v && ((v.variantValue && v.variantValue.trim()) || v.imageUrl || v.erpVariantId || v.barcode)))
             .map((v, idx) => ({
               id: v.id,
+              erpProductId: v.erpProductId?.trim() || formData.erpProductId?.trim() || null,
+              erpVariantId: v.erpVariantId?.trim() || null,
               variantName: 'Color',
               variantValue: (v.variantValue || `Color ${idx + 1}`).trim(),
               colorCode: v.colorCode || null,
               imageUrl: v.imageUrl || null,
               stockQuantity: v.stockQuantity !== '' ? parseInt(v.stockQuantity, 10) || 0 : 0,
               sku: v.sku || undefined,
+              barcode: v.barcode?.trim() || null,
             }))
         : [];
 
@@ -344,6 +499,8 @@ export const ProductForm = () => {
 
       const payload = {
         ...formData,
+        erpProductId: formData.erpProductId?.trim() || null,
+        erpVariantId: formData.erpVariantId?.trim() || null,
         colour: formData.color?.trim() || null,
         color: formData.color?.trim() || null,
         attributes,
@@ -424,12 +581,212 @@ export const ProductForm = () => {
         </div>
       )}
 
+      {/* Import from Main ERP Inventory (POS Single Source of Truth) */}
+      <div className="bg-gradient-to-r from-[#641B32]/5 via-amber-50/60 to-white p-5 rounded-lg border border-[#C5A05A]/50 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-[#641B32]" />
+              <h2 className="text-sm font-heading font-bold text-[#292323]">
+                Import from ERP Inventory (pos.swaradasareecenter.in)
+              </h2>
+              {isErpSynced && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                  <CheckCircle2 className="w-3 h-3" />
+                  ERP Synced
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-neutral-600">
+              {isErpSynced
+                ? 'Name, barcode, SKU, selling price, MRP, and stock are synced from Main ERP. Upload variant photos, add website description, and toggle publish below.'
+                : 'Select a saree from the Main ERP Inventory to auto-fill name, variant, barcode, SKU, selling price, MRP, and live stock.'}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isErpSynced && (
+              <button
+                type="button"
+                onClick={handleUnlinkErp}
+                className="px-3 py-1.5 rounded border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-600 text-xs font-medium cursor-pointer"
+                title="Unlink from ERP to edit fields manually"
+              >
+                Unlink ERP
+              </button>
+            )}
+            <Button
+              type="button"
+              onClick={handleOpenErpPicker}
+              variant="primary"
+              size="sm"
+              className="bg-[#641B32] hover:bg-[#7B1E35]"
+            >
+              <Database className="w-3.5 h-3.5 mr-1.5" />
+              <span>{isErpSynced ? 'Change ERP Item' : 'Select from ERP Main Inventory'}</span>
+            </Button>
+          </div>
+        </div>
+
+        {isErpSynced && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 p-3 bg-white rounded-lg border border-emerald-200/80 text-[11px]">
+            <div>
+              <span className="block text-[10px] text-neutral-400 uppercase font-semibold">ERP Product</span>
+              <span className="font-bold text-[#292323] line-clamp-1">{formData.name || '—'}</span>
+            </div>
+            <div>
+              <span className="block text-[10px] text-neutral-400 uppercase font-semibold">SKU</span>
+              <span className="font-mono font-bold text-[#641B32]">{formData.sku || '—'}</span>
+            </div>
+            <div>
+              <span className="block text-[10px] text-neutral-400 uppercase font-semibold">Barcode</span>
+              <span className="font-mono text-neutral-700">{formData.barcode || formData.variants?.[0]?.barcode || '—'}</span>
+            </div>
+            <div>
+              <span className="block text-[10px] text-neutral-400 uppercase font-semibold">Price / MRP</span>
+              <span className="font-bold text-emerald-700">
+                ₹{formData.sellingPrice || 0}
+                {formData.mrp ? <span className="text-neutral-400 line-through ml-1 font-normal">₹{formData.mrp}</span> : null}
+              </span>
+            </div>
+            <div>
+              <span className="block text-[10px] text-neutral-400 uppercase font-semibold">Current Stock</span>
+              <span className="font-bold text-neutral-800">{formData.erpCurrentStock ?? formData.stockQuantity ?? 0}</span>
+            </div>
+            <div>
+              <span className="block text-[10px] text-neutral-400 uppercase font-semibold">Available Stock</span>
+              <span className="font-bold text-[#641B32]">{formData.erpAvailableStock ?? formData.stockQuantity ?? 0}</span>
+            </div>
+          </div>
+        )}
+
+        {erpPickerOpen && (
+          <div className="bg-white rounded-lg border border-[#C5A05A] p-4 shadow-md space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={erpSearch}
+                  onChange={(e) => setErpSearch(e.target.value)}
+                  placeholder="Search ERP inventory by product name, barcode, or SKU..."
+                  className="w-full pl-9 pr-3 py-2 border border-neutral-300 rounded text-xs focus:outline-none focus:border-[#641B32]"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => loadErpCatalog(true)}
+                  disabled={erpLoading}
+                  className="inline-flex items-center gap-1 px-3 py-2 border border-neutral-200 rounded text-xs text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${erpLoading ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setErpPickerOpen(false)}
+                  className="p-2 border border-neutral-200 rounded text-neutral-500 hover:bg-neutral-50 cursor-pointer"
+                  title="Close ERP Picker"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {erpError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded">
+                {erpError}
+              </div>
+            )}
+
+            {erpLoading ? (
+              <div className="py-8 text-center text-xs text-neutral-500 animate-pulse">
+                Fetching live catalog from Main ERP Inventory...
+              </div>
+            ) : filteredErpItems.length === 0 ? (
+              <div className="py-8 text-center text-xs text-neutral-500">
+                No matching items found in ERP inventory.
+              </div>
+            ) : (
+              <div className="max-h-80 overflow-y-auto divide-y divide-neutral-100 border border-neutral-200 rounded">
+                {filteredErpItems.map((item, idx) => {
+                  const siblingCount = item.erpProductId
+                    ? erpCatalog.filter((c) => c.erpProductId === item.erpProductId).length
+                    : 1;
+                  return (
+                    <div
+                      key={`${item.erpVariantId || item.sku || item.barcode || idx}`}
+                      className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-amber-50/40 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-bold text-[#292323] flex flex-wrap items-center gap-1.5">
+                          <span>{item.name}</span>
+                          {item.variantName && (
+                            <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">
+                              {item.variantName}
+                            </span>
+                          )}
+                          {item.categoryName && (
+                            <span className="px-2 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[10px]">
+                              {item.categoryName}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-neutral-600 font-mono">
+                          <span>SKU: {item.sku || item.productCode || '—'}</span>
+                          <span>Barcode: {item.barcode || '—'}</span>
+                          <span className="font-sans font-bold text-[#641B32]">
+                            ₹{item.sellingPrice}
+                            {item.mrp ? ` (MRP ₹${item.mrp})` : ''}
+                          </span>
+                          <span className="font-sans">
+                            Stock: <strong>{item.availableStock}</strong> avail / {item.currentStock} curr
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {siblingCount > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectErpItem(item, true)}
+                            className="px-2.5 py-1.5 rounded border border-[#C5A05A] text-[#641B32] hover:bg-amber-50 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Import All {siblingCount} Variants
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleSelectErpItem(item, false)}
+                          className="px-3 py-1.5 rounded bg-[#641B32] hover:bg-[#7B1E35] text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Select
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       <form onSubmit={handleSubmit} className="space-y-6 text-xs">
         {/* Basic Information */}
         <div className="bg-white p-5 rounded-lg border border-neutral-200 shadow-sm space-y-4">
-          <h2 className="text-sm font-heading font-bold text-[#292323] border-b border-neutral-100 pb-2">
-            1. Core Identification & SKU
-          </h2>
+          <div className="flex items-center justify-between border-b border-neutral-100 pb-2">
+            <h2 className="text-sm font-heading font-bold text-[#292323]">
+              1. Core Identification & SKU
+            </h2>
+            {isErpSynced && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                <Lock className="w-3 h-3" /> Managed by ERP
+              </span>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -439,10 +796,13 @@ export const ProductForm = () => {
               <input
                 type="text"
                 required
+                readOnly={isErpSynced}
                 value={formData.name}
                 onChange={handleNameChange}
                 placeholder="e.g. Royal Peshwai Double Pallu Paithani Saree"
-                className="w-full px-3 py-2 border border-neutral-200 rounded focus:outline-none focus:border-[#641B32]"
+                className={`w-full px-3 py-2 border border-neutral-200 rounded focus:outline-none focus:border-[#641B32] ${
+                  isErpSynced ? 'bg-neutral-100 text-neutral-700 cursor-not-allowed' : ''
+                }`}
               />
             </div>
 
@@ -466,10 +826,13 @@ export const ProductForm = () => {
               <input
                 type="text"
                 required
+                readOnly={isErpSynced}
                 value={formData.sku}
                 onChange={(e) => setFormData({ ...formData, sku: e.target.value.toUpperCase() })}
                 placeholder="e.g. S7B3 or P102"
-                className="w-full px-3 py-2 border border-neutral-200 rounded focus:outline-none focus:border-[#641B32] font-mono uppercase font-bold text-[#641B32]"
+                className={`w-full px-3 py-2 border border-neutral-200 rounded focus:outline-none focus:border-[#641B32] font-mono uppercase font-bold text-[#641B32] ${
+                  isErpSynced ? 'bg-neutral-100 cursor-not-allowed' : ''
+                }`}
               />
               <p className="text-[10px] text-neutral-500 mt-0.5">
                 Matches the tags in the Kolhapur physical store for instant barcode search.
@@ -482,10 +845,13 @@ export const ProductForm = () => {
               </label>
               <input
                 type="text"
+                readOnly={isErpSynced}
                 value={formData.barcode}
                 onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
                 placeholder="890123456789"
-                className="w-full px-3 py-2 border border-neutral-200 rounded focus:outline-none focus:border-[#641B32] font-mono"
+                className={`w-full px-3 py-2 border border-neutral-200 rounded focus:outline-none focus:border-[#641B32] font-mono ${
+                  isErpSynced ? 'bg-neutral-100 text-neutral-700 cursor-not-allowed' : ''
+                }`}
               />
             </div>
           </div>
@@ -493,9 +859,16 @@ export const ProductForm = () => {
 
         {/* Pricing & Inventory */}
         <div className="bg-white p-5 rounded-lg border border-neutral-200 shadow-sm space-y-4">
-          <h2 className="text-sm font-heading font-bold text-[#292323] border-b border-neutral-100 pb-2">
-            2. Pricing, Margin & Stock Inventory
-          </h2>
+          <div className="flex items-center justify-between border-b border-neutral-100 pb-2">
+            <h2 className="text-sm font-heading font-bold text-[#292323]">
+              2. Pricing, Margin & Stock Inventory
+            </h2>
+            {isErpSynced && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                <Lock className="w-3 h-3" /> Synced from ERP
+              </span>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div className="p-3 bg-amber-50/50 rounded-lg border border-amber-200/70">
@@ -528,10 +901,13 @@ export const ProductForm = () => {
                   step="0.01"
                   min="0"
                   required
+                  readOnly={isErpSynced}
                   value={formData.sellingPrice}
                   onChange={(e) => setFormData({ ...formData, sellingPrice: e.target.value })}
                   placeholder="14999"
-                  className="w-full pl-7 pr-3 py-1.5 border border-neutral-200 rounded focus:outline-none focus:border-[#641B32] font-bold text-[#641B32]"
+                  className={`w-full pl-7 pr-3 py-1.5 border border-neutral-200 rounded focus:outline-none focus:border-[#641B32] font-bold text-[#641B32] ${
+                    isErpSynced ? 'bg-neutral-100 cursor-not-allowed' : ''
+                  }`}
                 />
               </div>
             </div>
@@ -546,10 +922,13 @@ export const ProductForm = () => {
                   type="number"
                   step="0.01"
                   min="0"
+                  readOnly={isErpSynced}
                   value={formData.mrp}
                   onChange={(e) => setFormData({ ...formData, mrp: e.target.value })}
                   placeholder="18999"
-                  className="w-full pl-7 pr-3 py-1.5 border border-neutral-200 rounded focus:outline-none focus:border-[#641B32]"
+                  className={`w-full pl-7 pr-3 py-1.5 border border-neutral-200 rounded focus:outline-none focus:border-[#641B32] ${
+                    isErpSynced ? 'bg-neutral-100 text-neutral-700 cursor-not-allowed' : ''
+                  }`}
                 />
               </div>
             </div>
@@ -572,13 +951,13 @@ export const ProductForm = () => {
 
             <div>
               <label className="block font-semibold text-neutral-700 mb-1">
-                Current Stock Qty <span className="text-rose-500">*</span>
+                Available Stock Qty <span className="text-rose-500">*</span>
               </label>
               <input
                 type="number"
                 min="0"
                 required
-                readOnly={formData.variants && formData.variants.length > 0}
+                readOnly={isErpSynced || (formData.variants && formData.variants.length > 0)}
                 value={
                   formData.variants && formData.variants.length > 0
                     ? formData.variants.reduce((sum, v) => sum + (parseInt(v.stockQuantity, 10) || 0), 0)
@@ -586,7 +965,7 @@ export const ProductForm = () => {
                 }
                 onChange={(e) => setFormData({ ...formData, stockQuantity: e.target.value })}
                 className={`w-full px-3 py-1.5 border border-neutral-200 rounded focus:outline-none focus:border-[#641B32] font-semibold ${
-                  formData.variants && formData.variants.length > 0
+                  isErpSynced || (formData.variants && formData.variants.length > 0)
                     ? 'bg-amber-50/70 text-[#641B32] cursor-not-allowed border-amber-300'
                     : ''
                 }`}
@@ -1008,14 +1387,17 @@ export const ProductForm = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
                     <div className="sm:col-span-5">
                       <label className="block text-[11px] font-semibold text-neutral-700 mb-1">
-                        Color Name <span className="text-red-500">*</span>
+                        Color / Variant Name <span className="text-red-500">*</span>
                       </label>
                       <input
                         type="text"
+                        readOnly={Boolean(v.erpVariantId)}
                         value={v.variantValue}
                         onChange={(e) => handleVariantChange(idx, 'variantValue', e.target.value)}
                         placeholder="e.g. Peacock Blue, Rani Pink, Wine Red"
-                        className="w-full px-3 py-1.5 text-xs border border-neutral-200 rounded bg-white"
+                        className={`w-full px-3 py-1.5 text-xs border border-neutral-200 rounded ${
+                          v.erpVariantId ? 'bg-neutral-100 text-neutral-700 cursor-not-allowed' : 'bg-white'
+                        }`}
                         required
                       />
                     </div>
@@ -1048,13 +1430,26 @@ export const ProductForm = () => {
                       <input
                         type="number"
                         min="0"
+                        readOnly={Boolean(v.erpVariantId)}
                         value={v.stockQuantity}
                         onChange={(e) => handleVariantChange(idx, 'stockQuantity', e.target.value)}
                         placeholder="10"
-                        className="w-full px-3 py-1.5 text-xs border border-neutral-200 rounded bg-white"
+                        className={`w-full px-3 py-1.5 text-xs border border-neutral-200 rounded ${
+                          v.erpVariantId ? 'bg-neutral-100 text-neutral-700 cursor-not-allowed' : 'bg-white'
+                        }`}
                       />
                     </div>
                   </div>
+
+                  {(v.sku || v.barcode || v.erpVariantId) && (
+                    <div className="flex flex-wrap gap-3 text-[10px] font-mono text-neutral-600 bg-white/80 px-2.5 py-1.5 rounded border border-amber-200/60">
+                      <span>SKU: <strong>{v.sku || '—'}</strong></span>
+                      <span>Barcode: <strong>{v.barcode || '—'}</strong></span>
+                      {v.erpVariantId && (
+                        <span className="text-emerald-700 font-sans font-semibold">✓ ERP Variant Synced</span>
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <ImageUploader

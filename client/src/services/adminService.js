@@ -8,6 +8,10 @@ const adminService = {
   },
 
   // Products
+  getErpCatalog: async (params = {}) => {
+    const res = await api.get('/admin/erp-catalog', { params });
+    return res.data;
+  },
   getProducts: async (params = {}) => {
     const res = await api.get('/admin/products', { params });
     return res.data;

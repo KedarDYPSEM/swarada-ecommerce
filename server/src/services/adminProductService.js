@@ -101,6 +101,8 @@ const getProductById = async (id) => {
  */
 const createProduct = async (data, adminId) => {
   const {
+    erpProductId,
+    erpVariantId,
     name,
     sku,
     barcode,
@@ -200,11 +202,16 @@ const createProduct = async (data, adminId) => {
       isPrimary: idx === 0,
     }));
 
+  const cleanErpProductId = erpProductId !== undefined && erpProductId !== null && String(erpProductId).trim() !== '' ? String(erpProductId).trim() : null;
+  const cleanErpVariantId = erpVariantId !== undefined && erpVariantId !== null && String(erpVariantId).trim() !== '' ? String(erpVariantId).trim() : null;
+
   const cleanAdminId = adminId ? parseInt(adminId, 10) || null : null;
 
   return prisma.$transaction(async (tx) => {
     const product = await tx.product.create({
       data: {
+        erpProductId: cleanErpProductId,
+        erpVariantId: cleanErpVariantId,
         name,
         slug,
         sku: sku.trim(),
@@ -258,11 +265,14 @@ const createProduct = async (data, adminId) => {
         } : undefined,
         variants: validVariants.length > 0 ? {
           create: validVariants.map((v, idx) => ({
+            erpProductId: v.erpProductId !== undefined && v.erpProductId !== null && String(v.erpProductId).trim() !== '' ? String(v.erpProductId).trim() : cleanErpProductId,
+            erpVariantId: v.erpVariantId !== undefined && v.erpVariantId !== null && String(v.erpVariantId).trim() !== '' ? String(v.erpVariantId).trim() : null,
             variantName: v.variantName || 'Color',
             variantValue: (v.variantValue || v.colorName || `Color ${idx + 1}`).trim(),
             colorCode: v.colorCode || null,
             imageUrl: v.imageUrl || null,
             sku: (v.sku && v.sku.trim()) || `${sku.trim()}-CLR${idx + 1}`,
+            barcode: v.barcode && String(v.barcode).trim() !== '' ? String(v.barcode).trim() : null,
             priceAdjustment: v.priceAdjustment ? parseFloat(v.priceAdjustment) : 0.00,
             stockQuantity: v.stockQuantity !== undefined ? parseInt(v.stockQuantity, 10) || 0 : numStock,
             isActive: v.isActive !== undefined ? Boolean(v.isActive) : true,
@@ -291,6 +301,8 @@ const updateProduct = async (id, data, adminId) => {
   }
 
   const {
+    erpProductId,
+    erpVariantId,
     name,
     sku,
     barcode,
@@ -427,11 +439,20 @@ const updateProduct = async (id, data, adminId) => {
             const v = validVariants[idx];
             const variantData = {
               productId,
+              erpProductId: v.erpProductId !== undefined
+                ? (v.erpProductId && String(v.erpProductId).trim() !== '' ? String(v.erpProductId).trim() : null)
+                : (erpProductId !== undefined ? (erpProductId && String(erpProductId).trim() !== '' ? String(erpProductId).trim() : null) : existing.erpProductId),
+              erpVariantId: v.erpVariantId !== undefined
+                ? (v.erpVariantId && String(v.erpVariantId).trim() !== '' ? String(v.erpVariantId).trim() : null)
+                : undefined,
               variantName: v.variantName || 'Color',
               variantValue: (v.variantValue || v.colorName || `Color ${idx + 1}`).trim(),
               colorCode: v.colorCode || null,
               imageUrl: v.imageUrl || null,
               sku: (v.sku && v.sku.trim()) || `${baseSku}-CLR${idx + 1}-${Date.now().toString(36).slice(-3)}`,
+              barcode: v.barcode !== undefined
+                ? (v.barcode && String(v.barcode).trim() !== '' ? String(v.barcode).trim() : null)
+                : undefined,
               priceAdjustment: v.priceAdjustment ? parseFloat(v.priceAdjustment) : 0.00,
               stockQuantity: parseInt(v.stockQuantity, 10) || 0,
               isActive: v.isActive !== undefined ? Boolean(v.isActive) : true,
@@ -482,6 +503,8 @@ const updateProduct = async (id, data, adminId) => {
     const updated = await tx.product.update({
       where: { id: productId },
       data: {
+        erpProductId: erpProductId !== undefined ? (erpProductId && String(erpProductId).trim() !== '' ? String(erpProductId).trim() : null) : undefined,
+        erpVariantId: erpVariantId !== undefined ? (erpVariantId && String(erpVariantId).trim() !== '' ? String(erpVariantId).trim() : null) : undefined,
         name: name !== undefined ? name : undefined,
         sku: sku ? sku.trim() : undefined,
         barcode: cleanBarcode,

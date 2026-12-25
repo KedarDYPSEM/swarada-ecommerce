@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const prisma = require('../config/database');
 const { AppError } = require('../middleware/errorHandler');
+const erpSyncService = require('./erpSyncService');
 
 const TOKEN_SETTING_KEY = 'upi_listener_device_token';
 const EVENTS_SETTING_KEY = 'upi_payment_events';
@@ -278,6 +279,12 @@ const linkUpiEventToOrder = async (eventId, orderId) => {
     linkedAt: now.toISOString(),
   };
   await writeEvents(events);
+
+  if (order.status === 'PENDING_PAYMENT' && updatedOrder.status === 'CONFIRMED') {
+    erpSyncService
+      .syncOrderStockMovement(updatedOrder, 'deduct')
+      .catch((err) => console.warn('ERP deduct on UPI link error:', err.message));
+  }
 
   return { event: events[idx], order: updatedOrder };
 };

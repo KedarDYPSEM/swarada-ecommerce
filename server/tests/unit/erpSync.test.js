@@ -1,0 +1,467 @@
+const request = require('supertest');
+const jwt = require('jsonwebtoken');
+
+// Mock Prisma client before importing app/services
+const mockPrisma = {
+  user: {
+    findUnique: jest.fn(),
+    findFirst: jest.fn(),
+    create: jest.fn(),
+  },
+  product: {
+    findUnique: jest.fn(),
+    findFirst: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+  },
+  productVariant: {
+    findUnique: jest.fn(),
+    findMany: jest.fn(),
+    update: jest.fn(),
+  },
+  inventory: {
+    upsert: jest.fn(),
+    updateMany: jest.fn(),
+  },
+  inventoryMovement: {
+    create: jest.fn(),
+  },
+  integrationLog: {
+    findFirst: jest.fn(),
+    create: jest.fn(),
+  },
+  setting: {
+    findMany: jest.fn(),
+    findUnique: jest.fn(),
+  },
+  cart: {
+    findUnique: jest.fn(),
+    create: jest.fn(),
+  },
+  cartItem: {
+    deleteMany: jest.fn(),
+    updateMany: jest.fn(),
+  },
+  customerAddress: {
+    findFirst: jest.fn(),
+    count: jest.fn(),
+    create: jest.fn(),
+  },
+  order: {
+    findFirst: jest.fn(),
+    findUnique: jest.fn(),
+    findMany: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+    updateMany: jest.fn(),
+    delete: jest.fn(),
+  },
+  payment: {
+    updateMany: jest.fn(),
+    update: jest.fn(),
+    create: jest.fn(),
+  },
+  coupon: {
+    update: jest.fn(),
+  },
+  couponUsage: {
+    deleteMany: jest.fn(),
+    create: jest.fn(),
+  },
+  $transaction: jest.fn(async (cb) => cb(mockPrisma)),
+};
+
+jest.mock('../../src/config/database', () => mockPrisma);
+jest.mock('../../src/services/notificationService', () => ({
+  notifyAdminsOrderConfirmed: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('../../src/services/emailService', () => ({
+  sendOrderConfirmation: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('../../src/integrations/whatsapp/whatsappService', () => ({
+  sendWhatsAppNotification: jest.fn().mockResolvedValue(undefined),
+  formatOrderConfirmationMessage: jest.fn().mockReturnValue('Order Confirmed'),
+}));
+jest.mock('../../src/integrations/vyapar/vyaparService', () => ({
+  queueOrderSale: jest.fn().mockResolvedValue(undefined),
+}));
+
+process.env.NODE_ENV = 'test';
+process.env.JWT_ACCESS_SECRET = 'test_access_secret';
+process.env.ERP_API_URL = 'https://pos.swaradasareecenter.in';
+process.env.ERP_SYNC_SECRET = '178af6f49495139caee79c36c7d357a7246a89f5';
+
+const app = require('../../src/app');
+const erpSyncService = require('../../src/services/erpSyncService');
+const orderService = require('../../src/services/orderService');
+const adminOrderService = require('../../src/services/adminOrderService');
+
+describe('ERP Inventory Sync Integration', () => {
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPrisma.integrationLog.create.mockResolvedValue({ id: 1 });
+    mockPrisma.integrationLog.findFirst.mockResolvedValue(null);
+    mockPrisma.inventory.upsert.mockResolvedValue({});
+    mockPrisma.inventory.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.inventoryMovement.create.mockResolvedValue({});
+    mockPrisma.setting.findMany.mockResolvedValue([]);
+    mockPrisma.setting.findUnique.mockResolvedValue(null);
+  });
+
+  afterAll(() => {
+    global.fetch = originalFetch;
+  });
+
+  describe('GET /api/admin/erp-catalog', () => {
+    it('rejects unauthenticated requests with 401', async () => {
+      const res = await request(app).get('/api/admin/erp-catalog');
+      expect(res.status).toBe(401);
+    });
+
+    it('proxies ERP catalog with x-sync-secret for admin users', async () => {
+      const adminToken = jwt.sign(
+        { id: 1, role: 'ADMIN', email: 'admin@swarada.com' },
+        process.env.JWT_ACCESS_SECRET
+      );
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 1,
+        email: 'admin@swarada.com',
+        role: 'ADMIN',
+        isActive: true,
+        profile: null,
+      });
+
+      const erpItems = [
+        {
+          erpProductId: 'erp-p1',
+          erpVariantId: 'erp-v1',
+          name: 'Yeola Paithani Silk',
+          variantName: 'Peacock Blue',
+          productCode: 'YP-100',
+          sku: 'YP-100-PB',
+          barcode: '890111222333',
+          sellingPrice: 12500,
+          mrp: 15000,
+          categoryName: 'Paithani',
+          brandName: 'Swarada',
+          hsnCode: '5007',
+          gstRate: 5,
+          currentStock: 8,
+          availableStock: 6,
+        },
+      ];
+
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ items: erpItems }),
+      });
+
+      const res = await request(app)
+        .get('/api/admin/erp-catalog')
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data).toHaveLength(1);
+      expect(res.body.data[0]).toMatchObject({
+        erpProductId: 'erp-p1',
+        erpVariantId: 'erp-v1',
+        barcode: '890111222333',
+        availableStock: 6,
+      });
+      expect(global.fetch).toHaveBeenCalledWith(
+        'https://pos.swaradasareecenter.in/api/sync/catalog',
+        expect.objectContaining({
+          method: 'GET',
+          headers: expect.objectContaining({
+            'x-sync-secret': process.env.ERP_SYNC_SECRET,
+          }),
+        })
+      );
+    });
+  });
+
+  describe('POST /api/sync/erp-stock-webhook', () => {
+    it('returns 401 if x-sync-secret is missing or invalid', async () => {
+      const res = await request(app)
+        .post('/api/sync/erp-stock-webhook')
+        .set('x-sync-secret', 'wrong-secret')
+        .send({ event: 'STOCK_UPDATED', items: [] });
+
+      expect(res.status).toBe(401);
+    });
+
+    it('matches variant by erpVariantId (fallback barcode/sku) and updates availableStock, sellingPrice, mrp', async () => {
+      mockPrisma.productVariant.findMany
+        .mockResolvedValueOnce([
+          {
+            id: 10,
+            productId: 100,
+            erpProductId: 'erp-p1',
+            erpVariantId: 'erp-v1',
+            variantValue: 'Wine Red',
+            barcode: '890001',
+            sku: 'SAREE-WR',
+            stockQuantity: 5,
+            product: { id: 100, erpProductId: 'erp-p1', stockQuantity: 8 },
+          },
+        ])
+        .mockResolvedValueOnce([
+          { stockQuantity: 3 },
+          { stockQuantity: 3 },
+        ]);
+      mockPrisma.productVariant.update.mockResolvedValue({});
+      mockPrisma.product.update.mockResolvedValue({});
+
+      const res = await request(app)
+        .post('/api/sync/erp-stock-webhook')
+        .set('x-sync-secret', process.env.ERP_SYNC_SECRET)
+        .send({
+          event: 'STOCK_UPDATED',
+          items: [
+            {
+              erpProductId: 'erp-p1',
+              erpVariantId: 'erp-v1',
+              barcode: '890001',
+              sku: 'SAREE-WR',
+              sellingPrice: 13999,
+              mrp: 16999,
+              currentStock: 4,
+              availableStock: 3,
+            },
+          ],
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.updatedCount).toBe(1);
+
+      expect(mockPrisma.productVariant.update).toHaveBeenCalledWith({
+        where: { id: 10 },
+        data: { stockQuantity: 3 },
+      });
+      expect(mockPrisma.product.update).toHaveBeenCalledWith({
+        where: { id: 100 },
+        data: expect.objectContaining({
+          stockQuantity: 6,
+          sellingPrice: 13999,
+          mrp: 16999,
+        }),
+      });
+    });
+
+    it('falls back to matching Product by barcode when no variant matches', async () => {
+      mockPrisma.productVariant.findMany.mockResolvedValue([]);
+      mockPrisma.product.findFirst
+        .mockResolvedValueOnce(null) // erpVariantId miss
+        .mockResolvedValueOnce({
+          id: 200,
+          erpProductId: null,
+          erpVariantId: null,
+          barcode: '890002',
+          sku: 'SAREE-200',
+          stockQuantity: 10,
+        });
+      mockPrisma.product.update.mockResolvedValue({});
+
+      const res = await request(app)
+        .post('/api/sync/erp-stock-webhook')
+        .set('x-sync-secret', process.env.ERP_SYNC_SECRET)
+        .send({
+          event: 'FULL_CATALOG_SYNC',
+          items: [
+            {
+              erpProductId: 'erp-p2',
+              erpVariantId: 'erp-v2',
+              barcode: '890002',
+              sku: 'SAREE-200',
+              sellingPrice: 8500,
+              mrp: 9999,
+              currentStock: 4,
+              availableStock: 2,
+            },
+          ],
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.updatedCount).toBe(1);
+      expect(mockPrisma.product.update).toHaveBeenCalledWith({
+        where: { id: 200 },
+        data: expect.objectContaining({
+          stockQuantity: 2,
+          sellingPrice: 8500,
+          mrp: 9999,
+          erpProductId: 'erp-p2',
+          erpVariantId: 'erp-v2',
+        }),
+      });
+    });
+  });
+
+  describe('Live Stock Verification & Order Movements', () => {
+    it('blocks checkout if ERP /api/sync/stock reports insufficient availableStock', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            items: [{ barcode: '890999', availableStock: 1, currentStock: 1 }],
+          }),
+      });
+
+      mockPrisma.cart.findUnique.mockResolvedValue({
+        id: 1,
+        sessionId: 'sess-1',
+        items: [
+          {
+            productId: 50,
+            variantId: 51,
+            quantity: 2,
+            product: {
+              id: 50,
+              name: 'Kanjivaram Silk',
+              sku: 'KJ-50',
+              barcode: '890999',
+              sellingPrice: 15000,
+              stockQuantity: 5,
+              isActive: true,
+            },
+            variant: {
+              id: 51,
+              variantValue: 'Gold',
+              sku: 'KJ-50-G',
+              barcode: '890999',
+              erpVariantId: 'erp-v51',
+              stockQuantity: 5,
+            },
+          },
+        ],
+      });
+      mockPrisma.productVariant.update.mockResolvedValue({ id: 51, productId: 50, stockQuantity: 1 });
+      mockPrisma.productVariant.findMany.mockResolvedValue([{ stockQuantity: 1 }]);
+      mockPrisma.product.update.mockResolvedValue({});
+
+      await expect(
+        orderService.createOrder({
+          userId: 10,
+          sessionId: 'sess-1',
+          paymentMethod: 'COD',
+          shippingDetails: {
+            shippingName: 'Asha Patil',
+            shippingPhone: '9876543210',
+            shippingAddressLine1: '101 Lotus Apt',
+            shippingAddressLine2: 'Rajarampuri',
+            shippingCity: 'Kolhapur',
+            shippingState: 'Maharashtra',
+            shippingPincode: '416008',
+          },
+        })
+      ).rejects.toThrow(/Insufficient live stock/i);
+
+      expect(global.fetch).toHaveBeenCalledWith(
+        'https://pos.swaradasareecenter.in/api/sync/stock?barcodes=890999',
+        expect.objectContaining({
+          method: 'GET',
+          headers: expect.objectContaining({
+            'x-sync-secret': process.env.ERP_SYNC_SECRET,
+          }),
+        })
+      );
+    });
+
+    it('sends deduct stock-movement on confirmed order and restore on cancel', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ success: true }),
+      });
+
+      const order = {
+        id: 777,
+        orderNumber: 'SW-2026-1077',
+        status: 'CONFIRMED',
+        items: [
+          {
+            quantity: 2,
+            productSku: 'KJ-50',
+            product: { id: 50, sku: 'KJ-50', barcode: '890999', erpVariantId: null },
+            variant: { id: 51, sku: 'KJ-50-G', barcode: '890999', erpVariantId: 'erp-v51' },
+          },
+        ],
+      };
+
+      const deductRes = await erpSyncService.syncOrderStockMovement(order, 'deduct');
+      expect(deductRes.success).toBe(true);
+      expect(global.fetch).toHaveBeenCalledWith(
+        'https://pos.swaradasareecenter.in/api/sync/stock-movement',
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({
+            'x-sync-secret': process.env.ERP_SYNC_SECRET,
+            'Content-Type': 'application/json',
+          }),
+          body: JSON.stringify({
+            externalOrderId: 777,
+            source: 'WEBSITE',
+            mode: 'deduct',
+            items: [
+              {
+                erpVariantId: 'erp-v51',
+                barcode: '890999',
+                sku: 'KJ-50-G',
+                quantity: 2,
+              },
+            ],
+          }),
+        })
+      );
+
+      // Now simulate admin marking the order RETURNED -> triggers restore
+      mockPrisma.order.findUnique.mockResolvedValue({
+        id: 777,
+        orderNumber: 'SW-2026-1077',
+        status: 'DELIVERED',
+        adminNotes: null,
+        confirmedAt: new Date(),
+        shippedAt: new Date(),
+        deliveredAt: new Date(),
+        cancelledAt: null,
+      });
+      mockPrisma.order.update.mockResolvedValue({
+        ...order,
+        status: 'RETURNED',
+      });
+      mockPrisma.integrationLog.findFirst.mockResolvedValue({
+        action: 'STOCK_DEDUCT',
+        status: 'SUCCESS',
+      });
+
+      await adminOrderService.updateOrderStatus(777, 'RETURNED', 'Customer returned parcel');
+      // Allow background promise tick
+      await new Promise((r) => setImmediate(r));
+
+      expect(global.fetch).toHaveBeenLastCalledWith(
+        'https://pos.swaradasareecenter.in/api/sync/stock-movement',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            externalOrderId: 777,
+            source: 'WEBSITE',
+            mode: 'restore',
+            items: [
+              {
+                erpVariantId: 'erp-v51',
+                barcode: '890999',
+                sku: 'KJ-50-G',
+                quantity: 2,
+              },
+            ],
+          }),
+        })
+      );
+    });
+  });
+});
