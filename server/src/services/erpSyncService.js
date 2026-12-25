@@ -650,6 +650,11 @@ const processErpWebhook = async (payload = {}) => {
 
     const erpProductId = normalizeStr(rawItem.erpProductId);
     const erpVariantId = normalizeStr(rawItem.erpVariantId);
+    const rawStorefrontVariantId = parseInt(rawItem.storefrontVariantId, 10);
+    const storefrontVariantId =
+      Number.isInteger(rawStorefrontVariantId) && rawStorefrontVariantId > 0
+        ? rawStorefrontVariantId
+        : null;
     const barcode = normalizeStr(rawItem.barcode);
     const sku = normalizeStr(rawItem.sku);
 
@@ -659,11 +664,25 @@ const processErpWebhook = async (payload = {}) => {
     const newSellingPrice = parseDecimalNumber(rawItem.sellingPrice);
     const newMrp = parseDecimalNumber(rawItem.mrp);
 
-    // 1. Match ProductVariant by erpVariantId, fallback barcode, fallback sku
+    // 1. Match ONLY that exact ProductVariant by erpVariantId OR storefrontVariantId OR barcode (fallback sku)
     let matchedVariants = [];
     if (erpVariantId) {
       matchedVariants = await prisma.productVariant.findMany({
         where: { erpVariantId },
+        include: { product: true },
+      });
+      if (matchedVariants.length > 1 && storefrontVariantId) {
+        const exactById = matchedVariants.find((v) => v.id === storefrontVariantId);
+        if (exactById) matchedVariants = [exactById];
+      }
+      if (matchedVariants.length > 1 && barcode) {
+        const exactByBarcode = matchedVariants.find((v) => v.barcode === barcode);
+        if (exactByBarcode) matchedVariants = [exactByBarcode];
+      }
+    }
+    if (matchedVariants.length === 0 && storefrontVariantId) {
+      matchedVariants = await prisma.productVariant.findMany({
+        where: { id: storefrontVariantId },
         include: { product: true },
       });
     }
@@ -679,76 +698,22 @@ const processErpWebhook = async (payload = {}) => {
         include: { product: true },
       });
     }
+    if (matchedVariants.length > 1) {
+      matchedVariants = [matchedVariants[0]];
+    }
 
     if (matchedVariants.length > 0) {
-      for (const variant of matchedVariants) {
-        const product = variant.product;
-        const oldVariantStock = variant.stockQuantity;
-        const targetVariantStock = newStock !== null ? newStock : oldVariantStock;
+      const variant = matchedVariants[0];
+      const product = variant.product;
+      const oldVariantStock = variant.stockQuantity;
+      const targetVariantStock = newStock !== null ? newStock : oldVariantStock;
 
-        await prisma.$transaction(async (tx) => {
-          const existingAllVariants = await tx.productVariant.findMany({
-            where: { productId: product.id },
-            select: { id: true, erpVariantId: true, stockQuantity: true },
-          });
-          const isWebsiteColorSplit =
-            matchedVariants.length === 1 &&
-            existingAllVariants.length > 1 &&
-            existingAllVariants.some((v) => !v.erpVariantId);
-
-          if (isWebsiteColorSplit) {
-            const productUpdate = {};
-            if (newStock !== null) productUpdate.stockQuantity = targetVariantStock;
-            if (newSellingPrice !== null) productUpdate.sellingPrice = newSellingPrice;
-            if (newMrp !== null) productUpdate.mrp = newMrp;
-            if (erpProductId && !product.erpProductId) productUpdate.erpProductId = erpProductId;
-            if (erpVariantId && !product.erpVariantId) productUpdate.erpVariantId = erpVariantId;
-
-            if (Object.keys(productUpdate).length > 0) {
-              await tx.product.update({ where: { id: product.id }, data: productUpdate });
-            }
-            if (newStock !== null) {
-              if (targetVariantStock === 0) {
-                await tx.productVariant.updateMany({
-                  where: { productId: product.id },
-                  data: { stockQuantity: 0 },
-                });
-              }
-              await tx.inventory.upsert({
-                where: { productId: product.id },
-                update: {
-                  quantity: targetVariantStock,
-                  lastRestockAt: targetVariantStock > product.stockQuantity ? new Date() : undefined,
-                },
-                create: {
-                  productId: product.id,
-                  quantity: targetVariantStock,
-                  reservedQuantity: 0,
-                  lastRestockAt: new Date(),
-                },
-              });
-              const diff = targetVariantStock - product.stockQuantity;
-              if (diff !== 0) {
-                await tx.inventoryMovement.create({
-                  data: {
-                    productId: product.id,
-                    movementType: 'ADJUSTMENT',
-                    quantity: diff,
-                    balanceAfter: targetVariantStock,
-                    referenceType: 'ERP_WEBHOOK',
-                    notes: `ERP ${event}: product stock ${product.stockQuantity} -> ${targetVariantStock}`,
-                  },
-                });
-              }
-            }
-            return;
-          }
-
-          const variantUpdate = {};
-          if (newStock !== null) variantUpdate.stockQuantity = targetVariantStock;
-          if (erpProductId && !variant.erpProductId) variantUpdate.erpProductId = erpProductId;
-          if (erpVariantId && !variant.erpVariantId) variantUpdate.erpVariantId = erpVariantId;
-          if (barcode && !variant.barcode) variantUpdate.barcode = barcode;
+      await prisma.$transaction(async (tx) => {
+        const variantUpdate = {};
+        if (newStock !== null) variantUpdate.stockQuantity = targetVariantStock;
+        if (erpProductId && !variant.erpProductId) variantUpdate.erpProductId = erpProductId;
+        if (erpVariantId && !variant.erpVariantId) variantUpdate.erpVariantId = erpVariantId;
+        if (barcode && !variant.barcode) variantUpdate.barcode = barcode;
 
           if (Object.keys(variantUpdate).length > 0) {
             await tx.productVariant.update({
@@ -818,7 +783,6 @@ const processErpWebhook = async (payload = {}) => {
           mrp: newMrp,
           status: 'UPDATED',
         });
-      }
       continue;
     }
 
@@ -1078,6 +1042,212 @@ const ensureErpSchemaColumns = async () => {
   }
 };
 
+const resolveProductCoverUrl = (product = {}) => {
+  const primaryImg = (product.images || []).find((img) => img.isPrimary)?.url;
+  const firstImg = (product.images || [])[0]?.url;
+  const variantImg = (product.variants || []).find((v) => v.imageUrl)?.imageUrl;
+  return primaryImg || firstImg || variantImg || '';
+};
+
+const buildProductVariantSyncPayload = (product = {}) => {
+  const coverImageUrl = resolveProductCoverUrl(product);
+  const baseSellingPrice = Number(product.sellingPrice || 0);
+  const mrp = Number(product.mrp || 0);
+
+  return {
+    product: {
+      erpProductId: product.erpProductId || null,
+      name: product.name,
+      productCode: product.sku,
+      sellingPrice: baseSellingPrice,
+      imageUrl: coverImageUrl,
+    },
+    variants: (product.variants || []).map((variant) => ({
+      storefrontVariantId: variant.id,
+      erpVariantId: variant.erpVariantId || null,
+      variantName: variant.variantValue,
+      sku: variant.sku,
+      barcode: variant.barcode || '',
+      sellingPrice: baseSellingPrice + Number(variant.priceAdjustment || 0),
+      mrp,
+      stock: variant.stockQuantity ?? 0,
+      imageUrl: variant.imageUrl || coverImageUrl,
+    })),
+  };
+};
+
+/**
+ * Push newly created or updated storefront product & variants to POS ERP
+ * (`POST ${ERP_API_URL}/api/sync/variants-upsert`) and persist returned
+ * `erpProductId`, `erpVariantId`, and `barcode` back onto local records.
+ */
+const upsertVariantsToErp = async (product) => {
+  const { apiUrl, syncSecret, isConfigured } = getErpConfig();
+  if (!isConfigured || !product || product.sku === 'WA-CUSTOM') {
+    return { synced: false, skipped: true };
+  }
+
+  const payload = buildProductVariantSyncPayload(product);
+
+  let response;
+  try {
+    response = await fetch(`${apiUrl}/api/sync/variants-upsert`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-sync-secret': syncSecret,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (err) {
+    console.warn(`⚠️ [ERP] variants-upsert failed for product ${product.sku}:`, err.message);
+    try {
+      await prisma.integrationLog.create({
+        data: {
+          service: 'ERP',
+          action: 'VARIANTS_UPSERT',
+          status: 'FAILED',
+          requestPayload: JSON.stringify(payload),
+          errorMessage: err.message,
+        },
+      });
+    } catch {
+      // Ignore logging failure
+    }
+    return { synced: false, error: err.message };
+  }
+
+  if (!response) {
+    return { synced: false };
+  }
+
+  const rawText = await response.text();
+  let json = null;
+  try {
+    json = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    json = null;
+  }
+
+  if (!response.ok) {
+    const errMsg = json?.message || json?.error || rawText || `HTTP ${response.status}`;
+    console.warn(`⚠️ [ERP] variants-upsert HTTP ${response.status} for ${product.sku}: ${errMsg}`);
+    try {
+      await prisma.integrationLog.create({
+        data: {
+          service: 'ERP',
+          action: 'VARIANTS_UPSERT',
+          status: 'FAILED',
+          requestPayload: JSON.stringify(payload),
+          responsePayload: rawText || null,
+          errorMessage: errMsg,
+        },
+      });
+    } catch {
+      // Ignore logging failure
+    }
+    return { synced: false, status: response.status, error: errMsg };
+  }
+
+  const body = json?.data && typeof json.data === 'object' && !Array.isArray(json.data) ? json.data : json;
+  const returnedErpProductId = normalizeStr(body?.erpProductId ?? body?.product?.erpProductId ?? json?.erpProductId);
+  const returnedVariants = Array.isArray(body?.variants)
+    ? body.variants
+    : Array.isArray(body?.items)
+    ? body.items
+    : Array.isArray(json?.variants)
+    ? json.variants
+    : [];
+
+  if (returnedErpProductId && returnedErpProductId !== product.erpProductId) {
+    await prisma.product.update({
+      where: { id: product.id },
+      data: { erpProductId: returnedErpProductId },
+    });
+    product.erpProductId = returnedErpProductId;
+  }
+
+  const localVariants = Array.isArray(product.variants) ? product.variants : [];
+  for (const rv of returnedVariants) {
+    if (!rv || typeof rv !== 'object') continue;
+    const rvStorefrontId = parseInt(rv.storefrontVariantId, 10);
+    const rvSku = normalizeStr(rv.sku);
+    const rvName = normalizeStr(rv.variantName ?? rv.variantValue);
+
+    const localVariant =
+      (Number.isInteger(rvStorefrontId) && localVariants.find((v) => v.id === rvStorefrontId)) ||
+      (rvSku && localVariants.find((v) => v.sku === rvSku)) ||
+      (rvName && localVariants.find((v) => v.variantValue === rvName));
+
+    if (!localVariant) continue;
+
+    const rvErpProductId = normalizeStr(rv.erpProductId) || returnedErpProductId;
+    const rvErpVariantId = normalizeStr(rv.erpVariantId);
+    const rvBarcode = normalizeStr(rv.barcode);
+
+    const variantUpdate = {};
+    if (rvErpProductId) variantUpdate.erpProductId = rvErpProductId;
+    if (rvErpVariantId) variantUpdate.erpVariantId = rvErpVariantId;
+    if (rvBarcode) variantUpdate.barcode = rvBarcode;
+
+    if (Object.keys(variantUpdate).length > 0) {
+      await prisma.productVariant.update({
+        where: { id: localVariant.id },
+        data: variantUpdate,
+      });
+      Object.assign(localVariant, variantUpdate);
+    }
+  }
+
+  try {
+    await prisma.integrationLog.create({
+      data: {
+        service: 'ERP',
+        action: 'VARIANTS_UPSERT',
+        status: 'SUCCESS',
+        requestPayload: JSON.stringify(payload),
+        responsePayload: rawText || null,
+      },
+    });
+  } catch {
+    // Ignore logging failure
+  }
+
+  return {
+    synced: true,
+    erpProductId: product.erpProductId || returnedErpProductId || null,
+    updatedVariants: returnedVariants.length,
+  };
+};
+
+/**
+ * Export all active storefront products and variants for POS ERP pull
+ * (`GET /api/sync/export-variants`).
+ */
+const exportActiveVariants = async () => {
+  const products = await prisma.product.findMany({
+    where: {
+      isActive: true,
+      NOT: { sku: 'WA-CUSTOM' },
+    },
+    orderBy: { id: 'asc' },
+    include: {
+      images: {
+        orderBy: [{ isPrimary: 'desc' }, { displayOrder: 'asc' }],
+        select: { url: true, isPrimary: true },
+      },
+      variants: {
+        where: { isActive: true },
+        orderBy: { id: 'asc' },
+      },
+    },
+  });
+
+  return products.map(buildProductVariantSyncPayload);
+};
+
 module.exports = {
   getErpConfig,
   fetchErpCatalog,
@@ -1087,6 +1257,8 @@ module.exports = {
   processErpWebhook,
   reconcileBarcodesFromErp,
   syncFullCatalogFromErp,
+  upsertVariantsToErp,
+  exportActiveVariants,
   getErpLogs,
   ensureErpSchemaColumns,
 };

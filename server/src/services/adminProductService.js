@@ -1,5 +1,6 @@
 const prisma = require('../config/database');
 const { AppError } = require('../middleware/errorHandler');
+const erpSyncService = require('./erpSyncService');
 
 /**
  * List products for Admin (Includes purchasePrice, inventory movements, status)
@@ -207,7 +208,7 @@ const createProduct = async (data, adminId) => {
 
   const cleanAdminId = adminId ? parseInt(adminId, 10) || null : null;
 
-  return prisma.$transaction(async (tx) => {
+  const createdProduct = prisma.$transaction(async (tx) => {
     const product = await tx.product.create({
       data: {
         erpProductId: cleanErpProductId,
@@ -288,6 +289,10 @@ const createProduct = async (data, adminId) => {
 
     return product;
   });
+
+  const result = await createdProduct;
+  await erpSyncService.upsertVariantsToErp(result);
+  return result;
 };
 
 /**
@@ -354,7 +359,7 @@ const updateProduct = async (id, data, adminId) => {
     }
   }
 
-  return prisma.$transaction(async (tx) => {
+  const updatedProduct = prisma.$transaction(async (tx) => {
     // Check if stock was adjusted manually
     if (stockQuantity !== undefined && parseInt(stockQuantity, 10) !== existing.stockQuantity) {
       const newStock = parseInt(stockQuantity, 10);
@@ -542,6 +547,10 @@ const updateProduct = async (id, data, adminId) => {
 
     return updated;
   });
+
+  const result = await updatedProduct;
+  await erpSyncService.upsertVariantsToErp(result);
+  return result;
 };
 
 /**

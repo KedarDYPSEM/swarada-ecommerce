@@ -13,15 +13,18 @@ const getErpCatalog = catchAsync(async (req, res) => {
   });
 });
 
+const hasValidSyncSecret = (req) => {
+  const incomingSecret = req.headers['x-sync-secret'];
+  const expectedSecret = (process.env.ERP_SYNC_SECRET || '').trim();
+  return Boolean(expectedSecret && incomingSecret && incomingSecret === expectedSecret);
+};
+
 /**
  * Public webhook receiver for ERP -> Website stock/catalog sync
  * Verifies x-sync-secret header against process.env.ERP_SYNC_SECRET
  */
 const handleErpStockWebhook = catchAsync(async (req, res) => {
-  const incomingSecret = req.headers['x-sync-secret'];
-  const expectedSecret = (process.env.ERP_SYNC_SECRET || '').trim();
-
-  if (!expectedSecret || !incomingSecret || incomingSecret !== expectedSecret) {
+  if (!hasValidSyncSecret(req)) {
     return res.status(401).json({
       success: false,
       message: 'Unauthorized: Invalid or missing x-sync-secret header.',
@@ -30,6 +33,25 @@ const handleErpStockWebhook = catchAsync(async (req, res) => {
 
   const result = await erpSyncService.processErpWebhook(req.body);
   return res.status(200).json(result);
+});
+
+/**
+ * Export all active storefront products & variants for ERP pull
+ * Verifies x-sync-secret header against process.env.ERP_SYNC_SECRET
+ */
+const exportVariants = catchAsync(async (req, res) => {
+  if (!hasValidSyncSecret(req)) {
+    return res.status(401).json({
+      success: false,
+      message: 'Unauthorized: Invalid or missing x-sync-secret header.',
+    });
+  }
+
+  const data = await erpSyncService.exportActiveVariants();
+  return res.status(200).json({
+    success: true,
+    data,
+  });
 });
 
 /**
@@ -58,6 +80,7 @@ const getErpLogs = catchAsync(async (req, res) => {
 module.exports = {
   getErpCatalog,
   handleErpStockWebhook,
+  exportVariants,
   syncErpNow,
   getErpLogs,
 };

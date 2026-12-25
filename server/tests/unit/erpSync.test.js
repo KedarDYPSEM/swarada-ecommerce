@@ -11,6 +11,7 @@ const mockPrisma = {
   product: {
     findUnique: jest.fn(),
     findFirst: jest.fn(),
+    findMany: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
   },
@@ -96,6 +97,7 @@ const app = require('../../src/app');
 const erpSyncService = require('../../src/services/erpSyncService');
 const orderService = require('../../src/services/orderService');
 const adminOrderService = require('../../src/services/adminOrderService');
+const adminProductService = require('../../src/services/adminProductService');
 
 describe('ERP Inventory Sync Integration', () => {
   const originalFetch = global.fetch;
@@ -209,10 +211,6 @@ describe('ERP Inventory Sync Integration', () => {
             stockQuantity: 5,
             product: { id: 100, erpProductId: 'erp-p1', stockQuantity: 8 },
           },
-        ])
-        .mockResolvedValueOnce([
-          { id: 10, erpVariantId: 'erp-v1', stockQuantity: 5 },
-          { id: 11, erpVariantId: 'erp-v2', stockQuantity: 3 },
         ])
         .mockResolvedValueOnce([
           { stockQuantity: 3 },
@@ -348,6 +346,250 @@ describe('ERP Inventory Sync Integration', () => {
           mrp: 1500,
         }),
       });
+    });
+
+    it('matches ONLY the exact variant by storefrontVariantId or barcode without touching sibling variants', async () => {
+      mockPrisma.productVariant.findMany
+        .mockResolvedValueOnce([
+          {
+            id: 115,
+            productId: 26,
+            erpProductId: 'ab91',
+            erpVariantId: null,
+            variantValue: 'Bottle Green',
+            barcode: '8909321010563',
+            sku: 'KCG15-CLR3',
+            stockQuantity: 1,
+            product: { id: 26, erpProductId: 'ab91', stockQuantity: 15 },
+          },
+        ])
+        .mockResolvedValueOnce([
+          { stockQuantity: 0 },
+          { stockQuantity: 1 },
+          { stockQuantity: 1 },
+        ]);
+      mockPrisma.productVariant.update.mockResolvedValue({});
+      mockPrisma.product.update.mockResolvedValue({});
+
+      const res = await request(app)
+        .post('/api/sync/erp-stock-webhook')
+        .set('x-sync-secret', process.env.ERP_SYNC_SECRET)
+        .send({
+          event: 'STOCK_UPDATED',
+          items: [
+            {
+              erpProductId: 'ab91',
+              erpVariantId: 'erp-v-green',
+              storefrontVariantId: 115,
+              barcode: '8909321010563',
+              sku: 'KCG15-CLR3',
+              availableStock: 0,
+            },
+          ],
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.updatedCount).toBe(1);
+      expect(mockPrisma.productVariant.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.productVariant.update).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.productVariant.update).toHaveBeenCalledWith({
+        where: { id: 115 },
+        data: {
+          stockQuantity: 0,
+          erpVariantId: 'erp-v-green',
+        },
+      });
+      expect(mockPrisma.product.update).toHaveBeenCalledWith({
+        where: { id: 26 },
+        data: expect.objectContaining({
+          stockQuantity: 2,
+        }),
+      });
+    });
+  });
+
+  describe('Two-way Variant Sync (/api/sync/export-variants & /api/sync/variants-upsert)', () => {
+    it('GET /api/sync/export-variants rejects invalid x-sync-secret with 401', async () => {
+      const res = await request(app)
+        .get('/api/sync/export-variants')
+        .set('x-sync-secret', 'bad-secret');
+
+      expect(res.status).toBe(401);
+    });
+
+    it('GET /api/sync/export-variants returns active storefront products and variants', async () => {
+      mockPrisma.product.findMany.mockResolvedValueOnce([
+        {
+          id: 26,
+          erpProductId: 'ab91',
+          name: 'Kanchipuram Cotton Gold',
+          sku: 'KCG15',
+          sellingPrice: 960,
+          mrp: 1500,
+          images: [{ url: 'https://swaradasareecenter.in/uploads/kcg15.jpg', isPrimary: true }],
+          variants: [
+            {
+              id: 113,
+              erpVariantId: 'ev-113',
+              variantValue: 'Wine Red',
+              sku: 'KCG15-CLR1',
+              barcode: '890113',
+              priceAdjustment: 0,
+              stockQuantity: 1,
+              imageUrl: 'https://swaradasareecenter.in/uploads/kcg15-red.jpg',
+            },
+          ],
+        },
+      ]);
+
+      const res = await request(app)
+        .get('/api/sync/export-variants')
+        .set('x-sync-secret', process.env.ERP_SYNC_SECRET);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        success: true,
+        data: [
+          {
+            product: {
+              erpProductId: 'ab91',
+              name: 'Kanchipuram Cotton Gold',
+              productCode: 'KCG15',
+              sellingPrice: 960,
+              imageUrl: 'https://swaradasareecenter.in/uploads/kcg15.jpg',
+            },
+            variants: [
+              {
+                storefrontVariantId: 113,
+                erpVariantId: 'ev-113',
+                variantName: 'Wine Red',
+                sku: 'KCG15-CLR1',
+                barcode: '890113',
+                sellingPrice: 960,
+                mrp: 1500,
+                stock: 1,
+                imageUrl: 'https://swaradasareecenter.in/uploads/kcg15-red.jpg',
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    it('adminProductService.createProduct calls POS variants-upsert and saves returned IDs & barcodes', async () => {
+      mockPrisma.product.findUnique.mockResolvedValue(null);
+      mockPrisma.product.create.mockResolvedValue({
+        id: 501,
+        erpProductId: null,
+        name: 'Paithani Silk',
+        sku: 'PAI-01',
+        sellingPrice: 12000,
+        mrp: 15000,
+        isActive: true,
+        images: [{ url: 'https://swaradasareecenter.in/uploads/pai01.jpg', isPrimary: true }],
+        categories: [],
+        variants: [
+          {
+            id: 901,
+            erpProductId: null,
+            erpVariantId: null,
+            variantValue: 'Peacock Blue',
+            sku: 'PAI-01-CLR1',
+            barcode: null,
+            priceAdjustment: 0,
+            stockQuantity: 1,
+            imageUrl: 'https://swaradasareecenter.in/uploads/pai01-blue.jpg',
+          },
+        ],
+      });
+      mockPrisma.product.update.mockResolvedValue({});
+      mockPrisma.productVariant.update.mockResolvedValue({});
+
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            success: true,
+            erpProductId: 'erp-p-501',
+            variants: [
+              {
+                storefrontVariantId: 901,
+                erpProductId: 'erp-p-501',
+                erpVariantId: 'erp-v-901',
+                barcode: '890999000901',
+              },
+            ],
+          }),
+      });
+
+      const created = await adminProductService.createProduct(
+        {
+          name: 'Paithani Silk',
+          sku: 'PAI-01',
+          sellingPrice: 12000,
+          mrp: 15000,
+          images: ['https://swaradasareecenter.in/uploads/pai01.jpg'],
+          variants: [
+            {
+              variantValue: 'Peacock Blue',
+              sku: 'PAI-01-CLR1',
+              stockQuantity: 1,
+              imageUrl: 'https://swaradasareecenter.in/uploads/pai01-blue.jpg',
+            },
+          ],
+        },
+        1
+      );
+
+      expect(global.fetch).toHaveBeenCalledWith(
+        'https://pos.swaradasareecenter.in/api/sync/variants-upsert',
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({
+            'x-sync-secret': process.env.ERP_SYNC_SECRET,
+            'Content-Type': 'application/json',
+          }),
+          body: JSON.stringify({
+            product: {
+              erpProductId: null,
+              name: 'Paithani Silk',
+              productCode: 'PAI-01',
+              sellingPrice: 12000,
+              imageUrl: 'https://swaradasareecenter.in/uploads/pai01.jpg',
+            },
+            variants: [
+              {
+                storefrontVariantId: 901,
+                erpVariantId: null,
+                variantName: 'Peacock Blue',
+                sku: 'PAI-01-CLR1',
+                barcode: '',
+                sellingPrice: 12000,
+                mrp: 15000,
+                stock: 1,
+                imageUrl: 'https://swaradasareecenter.in/uploads/pai01-blue.jpg',
+              },
+            ],
+          }),
+        })
+      );
+
+      expect(mockPrisma.product.update).toHaveBeenCalledWith({
+        where: { id: 501 },
+        data: { erpProductId: 'erp-p-501' },
+      });
+      expect(mockPrisma.productVariant.update).toHaveBeenCalledWith({
+        where: { id: 901 },
+        data: {
+          erpProductId: 'erp-p-501',
+          erpVariantId: 'erp-v-901',
+          barcode: '890999000901',
+        },
+      });
+      expect(created.erpProductId).toBe('erp-p-501');
+      expect(created.variants[0].erpVariantId).toBe('erp-v-901');
+      expect(created.variants[0].barcode).toBe('890999000901');
     });
   });
 
