@@ -62,6 +62,10 @@ const createEmptyItem = (index = 1) => ({
   key: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
   productId: null,
   variantId: null,
+  erpProductId: null,
+  erpVariantId: null,
+  erpBarcode: '',
+  erpSku: '',
   productName: '',
   productSku: `WA-${index}`,
   variantLabel: '',
@@ -105,8 +109,9 @@ export const WhatsAppBilling = () => {
     contactsRef.current = contacts;
   }, [contacts]);
 
-  // Catalog Search & Line Items
+  // Catalog Search & Line Items (Storefront + Main POS ERP)
   const [catalogProducts, setCatalogProducts] = useState([]);
+  const [erpCatalogProducts, setErpCatalogProducts] = useState([]);
   const [catalogSearch, setCatalogSearch] = useState('');
   const [showCatalogDropdown, setShowCatalogDropdown] = useState(false);
   const catalogBoxRef = useRef(null);
@@ -199,13 +204,15 @@ export const WhatsAppBilling = () => {
     setContactsLoading(true);
     setLoadingOrders(true);
     try {
-      const [contactsRes, productsRes, ordersRes] = await Promise.all([
+      const [contactsRes, productsRes, erpRes, ordersRes] = await Promise.all([
         adminService.getBillingContacts().catch(() => ({ data: [] })),
-        adminService.getProducts({ limit: 150 }).catch(() => ({ data: [] })),
+        adminService.getProducts({ limit: 100 }).catch(() => ({ data: [] })),
+        adminService.getErpCatalog().catch(() => ({ data: [] })),
         adminService.getWhatsAppOrders({ limit: 200 }).catch(() => ({ data: [] })),
       ]);
       setContacts(contactsRes?.data || []);
       setCatalogProducts(productsRes?.data || []);
+      setErpCatalogProducts(Array.isArray(erpRes?.data) ? erpRes.data : []);
       setRecentOrders(ordersRes?.data || []);
     } finally {
       setContactsLoading(false);
@@ -316,18 +323,44 @@ export const WhatsAppBilling = () => {
       .slice(0, 40);
   }, [contacts, contactQuery]);
 
-  // Filtered Catalog Products
+  // Filtered Storefront Products
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
-    if (!q) return catalogProducts.slice(0, 25);
+    if (!q) return catalogProducts.filter((p) => p.isActive !== false).slice(0, 15);
     return catalogProducts
-      .filter(
-        (p) =>
-          p.isActive !== false &&
-          ((p.name || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q))
-      )
-      .slice(0, 25);
+      .filter((p) => {
+        if (p.isActive === false) return false;
+        const matchProduct =
+          (p.name || '').toLowerCase().includes(q) ||
+          (p.sku || '').toLowerCase().includes(q) ||
+          (p.barcode || '').toLowerCase().includes(q);
+        const matchVariant = (p.variants || []).some(
+          (v) =>
+            (v.variantValue || '').toLowerCase().includes(q) ||
+            (v.sku || '').toLowerCase().includes(q) ||
+            (v.barcode || '').toLowerCase().includes(q)
+        );
+        return matchProduct || matchVariant;
+      })
+      .slice(0, 15);
   }, [catalogProducts, catalogSearch]);
+
+  // Filtered POS ERP Products
+  const filteredErpCatalog = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    const list = !q
+      ? erpCatalogProducts
+      : erpCatalogProducts.filter(
+          (it) =>
+            (it.name || '').toLowerCase().includes(q) ||
+            (it.variantName || '').toLowerCase().includes(q) ||
+            (it.productCode || '').toLowerCase().includes(q) ||
+            (it.sku || '').toLowerCase().includes(q) ||
+            (it.barcode || '').toLowerCase().includes(q) ||
+            (it.categoryName || '').toLowerCase().includes(q)
+        );
+    return list.slice(0, 20);
+  }, [erpCatalogProducts, catalogSearch]);
 
   const handleSelectContact = (c) => {
     setSelectedContact(c);
@@ -679,8 +712,12 @@ export const WhatsAppBilling = () => {
       key: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       productId: product.id,
       variantId: variant?.id || null,
+      erpProductId: variant?.erpProductId || product.erpProductId || null,
+      erpVariantId: variant?.erpVariantId || product.erpVariantId || null,
+      erpBarcode: variant?.barcode || product.barcode || '',
+      erpSku: variant?.sku || product.sku || '',
       productName: product.name,
-      productSku: variant?.sku || product.sku,
+      productSku: product.sku || variant?.sku || '',
       variantLabel: variant?.variantValue || '',
       imageUrl: imgUrl,
       quantity: 1,
@@ -690,6 +727,59 @@ export const WhatsAppBilling = () => {
 
     setItems((prev) => {
       // Replace single pristine blank row if untouched
+      if (prev.length === 1 && !prev[0].productName && !prev[0].unitPrice && !prev[0].imageUrl) {
+        return [newItem];
+      }
+      return [...prev, newItem];
+    });
+    setCatalogSearch('');
+    setShowCatalogDropdown(false);
+  };
+
+  const handleAddErpProduct = (erpItem) => {
+    // Check if this ERP item is already linked to a storefront product (to reuse its cover image & productId)
+    const linkedStorefront = catalogProducts.find(
+      (p) =>
+        (erpItem.erpVariantId && p.erpVariantId === erpItem.erpVariantId) ||
+        (erpItem.barcode && p.barcode === erpItem.barcode) ||
+        (erpItem.productCode && p.sku === erpItem.productCode) ||
+        (p.variants || []).some(
+          (v) =>
+            (erpItem.erpVariantId && v.erpVariantId === erpItem.erpVariantId) ||
+            (erpItem.barcode && v.barcode === erpItem.barcode)
+        )
+    );
+    const linkedVariant = linkedStorefront?.variants?.find(
+      (v) =>
+        (erpItem.erpVariantId && v.erpVariantId === erpItem.erpVariantId) ||
+        (erpItem.barcode && v.barcode === erpItem.barcode)
+    );
+    const imgUrl = linkedVariant?.imageUrl || (linkedStorefront ? getProductCoverImage(linkedStorefront, '') : '');
+    const cleanVarName =
+      erpItem.variantName &&
+      erpItem.variantName !== 'Standard' &&
+      erpItem.variantName.toLowerCase() !== (erpItem.name || '').toLowerCase()
+        ? erpItem.variantName
+        : '';
+
+    const newItem = {
+      key: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      productId: linkedStorefront?.id || null,
+      variantId: linkedVariant?.id || null,
+      erpProductId: erpItem.erpProductId || null,
+      erpVariantId: erpItem.erpVariantId || null,
+      erpBarcode: erpItem.barcode || '',
+      erpSku: erpItem.sku || '',
+      productName: erpItem.name,
+      productSku: (erpItem.productCode || erpItem.sku || '').toUpperCase(),
+      variantLabel: linkedVariant?.variantValue || cleanVarName,
+      imageUrl: imgUrl,
+      quantity: 1,
+      unitPrice: String(erpItem.sellingPrice ?? 0),
+      uploading: false,
+    };
+
+    setItems((prev) => {
       if (prev.length === 1 && !prev[0].productName && !prev[0].unitPrice && !prev[0].imageUrl) {
         return [newItem];
       }
@@ -781,10 +871,15 @@ export const WhatsAppBilling = () => {
         pName = pName.slice(0, pName.length - ` (${variantLabel})`.length).trim();
       }
       const isCustom = !it.productId || it.product?.slug === 'swarada-whatsapp-custom-item';
+      const metaErp = meta?.erpItems?.[idx];
       return {
         key: `edit_${it.id || idx}_${Date.now()}`,
         productId: isCustom ? null : it.productId,
         variantId: it.variantId || null,
+        erpProductId: metaErp?.erpProductId || it.variant?.erpProductId || it.product?.erpProductId || null,
+        erpVariantId: metaErp?.erpVariantId || it.variant?.erpVariantId || it.product?.erpVariantId || null,
+        erpBarcode: metaErp?.barcode || it.variant?.barcode || it.product?.barcode || '',
+        erpSku: metaErp?.sku || it.variant?.sku || it.product?.sku || '',
         productName: pName,
         productSku: it.productSku || `WA-${idx + 1}`,
         variantLabel,
@@ -857,6 +952,10 @@ export const WhatsAppBilling = () => {
       items: validItems.map((it) => ({
         productId: it.productId,
         variantId: it.variantId,
+        erpProductId: it.erpProductId || null,
+        erpVariantId: it.erpVariantId || null,
+        barcode: it.erpBarcode || null,
+        erpSku: it.erpSku || null,
         productName: it.productName.trim(),
         productSku: it.productSku.trim(),
         variantLabel: it.variantLabel.trim(),
@@ -1423,14 +1522,19 @@ export const WhatsAppBilling = () => {
                   setCatalogSearch(e.target.value);
                   setShowCatalogDropdown(true);
                 }}
-                placeholder="Quick add from website catalog by Saree Name or SKU..."
+                placeholder="Search Storefront & POS ERP products by Name, Code (KCG15), SKU, or Barcode..."
                 className="w-full pl-9 pr-3 py-2 border border-neutral-300 rounded text-xs focus:outline-none focus:border-[#641B32]"
               />
 
-              {showCatalogDropdown && filteredCatalog.length > 0 && (
-                <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-neutral-200 rounded-md shadow-xl max-h-72 overflow-y-auto divide-y divide-neutral-100">
+              {showCatalogDropdown && (filteredCatalog.length > 0 || filteredErpCatalog.length > 0) && (
+                <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-neutral-200 rounded-md shadow-xl max-h-80 overflow-y-auto divide-y divide-neutral-100">
+                  {filteredCatalog.length > 0 && (
+                    <div className="px-3 py-1.5 bg-amber-50/70 text-[10px] font-bold uppercase tracking-wider text-[#641B32]">
+                      Website Storefront Products ({filteredCatalog.length})
+                    </div>
+                  )}
                   {filteredCatalog.map((prod) => (
-                    <div key={prod.id} className="p-2.5 space-y-1.5 hover:bg-neutral-50">
+                    <div key={`sf_${prod.id}`} className="p-2.5 space-y-1.5 hover:bg-neutral-50">
                       <div className="flex items-center justify-between gap-2 min-w-0">
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <img
@@ -1439,9 +1543,14 @@ export const WhatsAppBilling = () => {
                             className="w-9 h-11 object-cover rounded border border-neutral-200 shrink-0"
                           />
                           <div className="min-w-0">
-                            <div className="text-xs font-bold text-neutral-900 truncate">{prod.name}</div>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs font-bold text-neutral-900 truncate">{prod.name}</span>
+                              <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold uppercase shrink-0">
+                                Storefront
+                              </span>
+                            </div>
                             <div className="text-[10px] font-mono text-neutral-500 truncate">
-                              SKU: {prod.sku} • {formatPrice(prod.sellingPrice)}
+                              Code: {prod.sku} • {formatPrice(prod.sellingPrice)} • Stock: {prod.stockQuantity ?? 0}
                             </div>
                           </div>
                         </div>
@@ -1475,6 +1584,43 @@ export const WhatsAppBilling = () => {
                           ))}
                         </div>
                       )}
+                    </div>
+                  ))}
+
+                  {filteredErpCatalog.length > 0 && (
+                    <div className="px-3 py-1.5 bg-blue-50/80 text-[10px] font-bold uppercase tracking-wider text-blue-900">
+                      Main POS ERP Inventory ({filteredErpCatalog.length})
+                    </div>
+                  )}
+                  {filteredErpCatalog.map((erp, idx) => (
+                    <div
+                      key={`erp_${erp.erpVariantId || erp.sku || erp.barcode || idx}`}
+                      className="p-2.5 flex items-center justify-between gap-2 min-w-0 hover:bg-blue-50/30"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                          <span className="text-xs font-bold text-neutral-900 truncate">{erp.name}</span>
+                          {erp.variantName && erp.variantName !== 'Standard' && erp.variantName !== erp.name && (
+                            <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 text-[9px] font-semibold">
+                              {erp.variantName}
+                            </span>
+                          )}
+                          <span className="px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 text-[9px] font-bold uppercase shrink-0">
+                            POS ERP
+                          </span>
+                        </div>
+                        <div className="text-[10px] font-mono text-neutral-500 truncate">
+                          Code: <strong className="text-[#641B32]">{erp.productCode || erp.sku || '—'}</strong>
+                          {erp.barcode ? ` • Barcode: ${erp.barcode}` : ''} • {formatPrice(erp.sellingPrice)} • Stock: {erp.availableStock ?? erp.currentStock ?? 0}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddErpProduct(erp)}
+                        className="px-2.5 py-1 rounded bg-blue-700 hover:bg-blue-800 text-white text-[10px] font-semibold cursor-pointer shrink-0"
+                      >
+                        + Add ERP Item
+                      </button>
                     </div>
                   ))}
                 </div>

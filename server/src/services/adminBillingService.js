@@ -441,6 +441,10 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
     return {
       productId: item.productId ? parseInt(item.productId, 10) : null,
       variantId: item.variantId ? parseInt(item.variantId, 10) : null,
+      erpProductId: item.erpProductId ? String(item.erpProductId).trim() : null,
+      erpVariantId: item.erpVariantId ? String(item.erpVariantId).trim() : null,
+      barcode: item.barcode ? String(item.barcode).trim() : null,
+      erpSku: item.erpSku ? String(item.erpSku).trim() : null,
       productName: String(item.productName || 'Handloom Saree').trim(),
       productSku: String(item.productSku || `WA-${idx + 1}`).trim(),
       variantLabel: item.variantLabel ? String(item.variantLabel).trim() : '',
@@ -472,13 +476,28 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
   if (deductStock) {
     const itemsToVerify = [];
     for (const item of parsedItems) {
-      if (!item.productId || item.productSku === CUSTOM_PRODUCT_SKU) continue;
-      const [product, variant] = await Promise.all([
-        prisma.product.findUnique({ where: { id: item.productId } }),
-        item.variantId ? prisma.productVariant.findUnique({ where: { id: item.variantId } }) : null,
-      ]);
-      if (product) {
-        itemsToVerify.push({ product, variant, quantity: item.quantity, productName: item.productName });
+      if (item.productId && item.productSku !== CUSTOM_PRODUCT_SKU) {
+        const [product, variant] = await Promise.all([
+          prisma.product.findUnique({ where: { id: item.productId } }),
+          item.variantId ? prisma.productVariant.findUnique({ where: { id: item.variantId } }) : null,
+        ]);
+        if (product) {
+          itemsToVerify.push({ product, variant, quantity: item.quantity, productName: item.productName });
+          continue;
+        }
+      }
+      if (item.erpVariantId || item.barcode) {
+        itemsToVerify.push({
+          product: {
+            name: item.productName,
+            barcode: item.barcode,
+            erpVariantId: item.erpVariantId,
+            sku: item.erpSku || item.productSku,
+          },
+          variant: null,
+          quantity: item.quantity,
+          productName: item.productName,
+        });
       }
     }
     if (itemsToVerify.length > 0) {
@@ -526,6 +545,15 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
       utrNumber: utrNumber ? String(utrNumber).trim() : '',
       paymentScreenshotUrl: paymentScreenshotUrl ? String(paymentScreenshotUrl).trim() : '',
       linkedUpiEventId: linkedUpiEventId ? String(linkedUpiEventId).trim() : '',
+      erpItems: resolvedItems
+        .filter((it) => it.erpVariantId || it.barcode)
+        .map((it) => ({
+          erpProductId: it.erpProductId || null,
+          erpVariantId: it.erpVariantId || null,
+          barcode: it.barcode || null,
+          sku: it.erpSku || it.productSku || null,
+          quantity: it.quantity,
+        })),
       itemImages: resolvedItems.map((it) => ({
         imageUrl: it.imageUrl || '',
         variantLabel: it.variantLabel || '',
@@ -788,6 +816,10 @@ const updateWhatsAppOrder = async (orderIdRaw, payload = {}, adminUserId = null)
     return {
       productId: item.productId ? parseInt(item.productId, 10) : null,
       variantId: item.variantId ? parseInt(item.variantId, 10) : null,
+      erpProductId: item.erpProductId ? String(item.erpProductId).trim() : null,
+      erpVariantId: item.erpVariantId ? String(item.erpVariantId).trim() : null,
+      barcode: item.barcode ? String(item.barcode).trim() : null,
+      erpSku: item.erpSku ? String(item.erpSku).trim() : null,
       productName: String(item.productName || 'Handloom Saree').trim(),
       productSku: String(item.productSku || `WA-${idx + 1}`).trim(),
       variantLabel: item.variantLabel ? String(item.variantLabel).trim() : '',
@@ -837,13 +869,28 @@ const updateWhatsAppOrder = async (orderIdRaw, payload = {}, adminUserId = null)
   if (deductStock) {
     const itemsToVerify = [];
     for (const item of parsedItems) {
-      if (!item.productId || item.productSku === CUSTOM_PRODUCT_SKU) continue;
-      const [product, variant] = await Promise.all([
-        prisma.product.findUnique({ where: { id: item.productId } }),
-        item.variantId ? prisma.productVariant.findUnique({ where: { id: item.variantId } }) : null,
-      ]);
-      if (product) {
-        itemsToVerify.push({ product, variant, quantity: item.quantity, productName: item.productName });
+      if (item.productId && item.productSku !== CUSTOM_PRODUCT_SKU) {
+        const [product, variant] = await Promise.all([
+          prisma.product.findUnique({ where: { id: item.productId } }),
+          item.variantId ? prisma.productVariant.findUnique({ where: { id: item.variantId } }) : null,
+        ]);
+        if (product) {
+          itemsToVerify.push({ product, variant, quantity: item.quantity, productName: item.productName });
+          continue;
+        }
+      }
+      if (item.erpVariantId || item.barcode) {
+        itemsToVerify.push({
+          product: {
+            name: item.productName,
+            barcode: item.barcode,
+            erpVariantId: item.erpVariantId,
+            sku: item.erpSku || item.productSku,
+          },
+          variant: null,
+          quantity: item.quantity,
+          productName: item.productName,
+        });
       }
     }
     if (itemsToVerify.length > 0) {
@@ -939,6 +986,15 @@ const updateWhatsAppOrder = async (orderIdRaw, payload = {}, adminUserId = null)
       paymentScreenshotUrl: paymentScreenshotUrl ? String(paymentScreenshotUrl).trim() : '',
       linkedUpiEventId: linkedUpiEventId ? String(linkedUpiEventId).trim() : '',
       ...(prevMeta?.labelPrintedAt ? { labelPrintedAt: prevMeta.labelPrintedAt } : {}),
+      erpItems: resolvedItems
+        .filter((it) => it.erpVariantId || it.barcode)
+        .map((it) => ({
+          erpProductId: it.erpProductId || null,
+          erpVariantId: it.erpVariantId || null,
+          barcode: it.barcode || null,
+          sku: it.erpSku || it.productSku || null,
+          quantity: it.quantity,
+        })),
       itemImages: resolvedItems.map((it) => ({
         imageUrl: it.imageUrl || '',
         variantLabel: it.variantLabel || '',
@@ -1098,6 +1154,18 @@ const updateWhatsAppOrder = async (orderIdRaw, payload = {}, adminUserId = null)
         sku: it.variant?.sku || it.productSku || it.product?.sku || null,
         quantity: it.quantity,
       }));
+    const prevOrderMeta = parseWaMetaFromNotes(preExistingOrder.adminNotes || '').meta;
+    if (Array.isArray(prevOrderMeta?.erpItems)) {
+      for (const ei of prevOrderMeta.erpItems) {
+        if (!ei || (!ei.erpVariantId && !ei.barcode && !ei.sku)) continue;
+        const already = priorItems.some(
+          (p) =>
+            (ei.erpVariantId && p.erpVariantId === ei.erpVariantId) ||
+            (ei.barcode && p.barcode === ei.barcode)
+        );
+        if (!already) priorItems.push(ei);
+      }
+    }
     if (priorItems.length > 0) {
       await erpSyncService
         .syncExplicitStockMovement(updatedOrder.id, 'restore', priorItems)

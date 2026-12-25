@@ -428,6 +428,36 @@ const syncOrderStockMovement = async (orderOrId, mode = 'deduct', options = {}) 
     });
   }
 
+  // Also include ERP-only items recorded in WhatsApp billing metadata (for items not yet published on storefront)
+  if (typeof order.adminNotes === 'string' && order.adminNotes.includes('[WA_BILL_META]')) {
+    try {
+      const s = order.adminNotes.indexOf('[WA_BILL_META]');
+      const e = order.adminNotes.indexOf('[/WA_BILL_META]');
+      if (s !== -1 && e > s) {
+        const meta = JSON.parse(order.adminNotes.slice(s + 14, e).trim());
+        if (Array.isArray(meta?.erpItems)) {
+          for (const ei of meta.erpItems) {
+            if (!ei || (!ei.erpVariantId && !ei.barcode && !ei.sku)) continue;
+            // Avoid duplicating if already added from a catalog Product/Variant item
+            const alreadyAdded = movementItems.some(
+              (m) =>
+                (ei.erpVariantId && m.erpVariantId === ei.erpVariantId) ||
+                (ei.barcode && m.barcode === ei.barcode)
+            );
+            if (!alreadyAdded) {
+              movementItems.push({
+                erpVariantId: normalizeStr(ei.erpVariantId),
+                barcode: normalizeStr(ei.barcode),
+                sku: normalizeStr(ei.sku),
+                quantity: Math.max(1, parseInt(ei.quantity, 10) || 1),
+              });
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
   if (movementItems.length === 0) {
     return { skipped: true, reason: 'NO_SYNCABLE_ITEMS' };
   }
