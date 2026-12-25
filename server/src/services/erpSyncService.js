@@ -923,11 +923,31 @@ const processErpWebhook = async (payload = {}) => {
         service: 'ERP',
         action: event,
         status: 'SUCCESS',
-        requestData: { event, totalItems: items.length },
+        requestData: { event, totalItems: items.length, items: items.slice(0, 50) },
         responseData: { updatedCount, notFoundCount, results: results.slice(0, 100) },
       },
     })
     .catch(() => {});
+
+  // If POS fired STOCK_UPDATED/PRODUCT_UPDATED right before committing its DB transaction,
+  // re-verify committed stock after 1.5s via GET /api/sync/stock?barcodes=...
+  if (
+    process.env.NODE_ENV !== 'test' &&
+    !payload._skipReconcile &&
+    (event === 'STOCK_UPDATED' || event === 'PRODUCT_UPDATED')
+  ) {
+    const barcodesToReconcile = Array.from(
+      new Set(items.map((it) => normalizeStr(it?.barcode)).filter(Boolean))
+    );
+    if (barcodesToReconcile.length > 0 && barcodesToReconcile.length <= 25) {
+      const timer = setTimeout(() => {
+        reconcileBarcodesFromErp(barcodesToReconcile).catch((err) =>
+          console.warn('[ERP Post-Webhook Reconcile] Note:', err.message)
+        );
+      }, 1500);
+      if (timer.unref) timer.unref();
+    }
+  }
 
   return {
     success: true,
@@ -937,6 +957,67 @@ const processErpWebhook = async (payload = {}) => {
     notFoundCount,
     results,
   };
+};
+
+/**
+ * Re-fetch committed stock from ERP by barcodes and apply to local DB.
+ */
+const reconcileBarcodesFromErp = async (barcodes = []) => {
+  const { apiUrl, syncSecret, isConfigured } = getErpConfig();
+  if (!isConfigured || !Array.isArray(barcodes) || barcodes.length === 0) {
+    return null;
+  }
+
+  const targetUrl = `${apiUrl}/api/sync/stock?barcodes=${encodeURIComponent(barcodes.join(','))}`;
+  const response = await fetch(targetUrl, {
+    method: 'GET',
+    headers: {
+      'x-sync-secret': syncSecret,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (!response.ok) return null;
+  const rawText = await response.text();
+  let json = null;
+  try {
+    json = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    return null;
+  }
+
+  const rows = extractStockArrayFromResponse(json);
+  if (rows.length === 0) return null;
+
+  return processErpWebhook({
+    event: 'POST_WEBHOOK_RECONCILE',
+    items: rows,
+    _skipReconcile: true,
+  });
+};
+
+/**
+ * Pull full catalog from ERP and sync all matched storefront products/variants.
+ */
+const syncFullCatalogFromErp = async () => {
+  const items = await fetchErpCatalog();
+  return processErpWebhook({
+    event: 'FULL_CATALOG_SYNC',
+    items,
+    _skipReconcile: true,
+  });
+};
+
+/**
+ * Get recent ERP integration logs for admin troubleshooting.
+ */
+const getErpLogs = async (limit = 50) => {
+  return prisma.integrationLog.findMany({
+    where: { service: 'ERP' },
+    orderBy: { createdAt: 'desc' },
+    take: Math.min(100, Math.max(1, parseInt(limit, 10) || 50)),
+  });
 };
 
 /**
@@ -1004,5 +1085,8 @@ module.exports = {
   syncOrderStockMovement,
   syncExplicitStockMovement,
   processErpWebhook,
+  reconcileBarcodesFromErp,
+  syncFullCatalogFromErp,
+  getErpLogs,
   ensureErpSchemaColumns,
 };

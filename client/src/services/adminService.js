@@ -12,6 +12,10 @@ const adminService = {
     const res = await api.get('/admin/erp-catalog', { params });
     return res.data;
   },
+  syncErpNow: async () => {
+    const res = await api.post('/admin/erp-sync-now', {});
+    return res.data;
+  },
   getProducts: async (params = {}) => {
     const res = await api.get('/admin/products', { params });
     return res.data;

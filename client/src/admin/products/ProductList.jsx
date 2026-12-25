@@ -38,6 +38,20 @@ export const ProductList = () => {
   const [actionLoading, setActionLoading] = useState(false);
   const [togglingId, setTogglingId] = useState(null);
   const [cleaningHandloom, setCleaningHandloom] = useState(false);
+  const [syncingErp, setSyncingErp] = useState(false);
+
+  const handleSyncErpNow = async () => {
+    setSyncingErp(true);
+    try {
+      const res = await adminService.syncErpNow();
+      alert(res?.message || 'Synced stock & prices from Main POS ERP.');
+      fetchProducts();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to sync from POS ERP.');
+    } finally {
+      setSyncingErp(false);
+    }
+  };
 
   const handleClearHandloomTagsAll = async () => {
     if (
@@ -208,6 +222,16 @@ export const ProductList = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            disabled={syncingErp}
+            onClick={handleSyncErpNow}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold cursor-pointer disabled:opacity-60"
+            title="Pull latest stock and prices from Main POS ERP"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingErp ? 'animate-spin' : ''}`} />
+            <span>{syncingErp ? 'Syncing ERP...' : 'Sync ERP Stock'}</span>
+          </button>
           <button
             type="button"
             disabled={cleaningHandloom}

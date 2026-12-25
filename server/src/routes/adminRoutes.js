@@ -26,6 +26,8 @@ router.patch('/notifications/:id/read', adminDashboard.markNotificationRead);
 
 // Products
 router.get('/erp-catalog', erpSyncController.getErpCatalog);
+router.get('/erp-logs', erpSyncController.getErpLogs);
+router.post('/erp-sync-now', erpSyncController.syncErpNow);
 router.get('/products', adminProduct.listProducts);
 router.post('/products/clear-handloom-tags', adminProduct.clearAutoHandloomTags);
 router.post('/products', adminProduct.createProduct);
