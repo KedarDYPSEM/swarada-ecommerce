@@ -1563,49 +1563,6 @@ const scanDispatchBarcode = async (rawCode = '', rawWeightKg = null) => {
   }
 
   const now = new Date();
-  const preExistingOrder = await prisma.order.findUnique({
-    where: { id: orderId },
-    include: {
-      items: {
-        include: {
-          product: true,
-          variant: true,
-        },
-      },
-    },
-  });
-  if (!preExistingOrder) throw new AppError('Order not found.', 404);
-
-  const priorErpDeductLog = await prisma.integrationLog.findFirst({
-    where: {
-      service: 'ERP',
-      referenceType: 'ORDER',
-      referenceId: orderId,
-      status: 'SUCCESS',
-      action: { in: ['STOCK_DEDUCT', 'STOCK_RESTORE'] },
-    },
-    orderBy: { id: 'desc' },
-  });
-  const hadPriorErpDeduct = priorErpDeductLog?.action === 'STOCK_DEDUCT';
-
-  if (deductStock) {
-    const itemsToVerify = [];
-    for (const item of parsedItems) {
-      if (!item.productId || item.productSku === CUSTOM_PRODUCT_SKU) continue;
-      const [product, variant] = await Promise.all([
-        prisma.product.findUnique({ where: { id: item.productId } }),
-        item.variantId ? prisma.productVariant.findUnique({ where: { id: item.variantId } }) : null,
-      ]);
-      if (product) {
-        itemsToVerify.push({ product, variant, quantity: item.quantity, productName: item.productName });
-      }
-    }
-    if (itemsToVerify.length > 0) {
-      await erpSyncService.verifyLiveStock(itemsToVerify);
-      assertLocalStockForUnbarcodedItems(itemsToVerify);
-    }
-  }
-
   const updatedOrder = await prisma.$transaction(async (tx) => {
     const existingShipment = await tx.shipment.findUnique({ where: { orderId: order.id } });
     if (existingShipment) {

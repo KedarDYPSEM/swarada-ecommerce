@@ -70,6 +70,12 @@ const mockPrisma = {
     deleteMany: jest.fn(),
     create: jest.fn(),
   },
+  shipment: {
+    findUnique: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+    upsert: jest.fn(),
+  },
   $transaction: jest.fn(async (cb) => cb(mockPrisma)),
 };
 
@@ -98,6 +104,7 @@ const erpSyncService = require('../../src/services/erpSyncService');
 const orderService = require('../../src/services/orderService');
 const adminOrderService = require('../../src/services/adminOrderService');
 const adminProductService = require('../../src/services/adminProductService');
+const adminBillingService = require('../../src/services/adminBillingService');
 
 describe('ERP Inventory Sync Integration', () => {
   const originalFetch = global.fetch;
@@ -761,6 +768,36 @@ describe('ERP Inventory Sync Integration', () => {
         status: 'OK_LOCAL_STOCK',
       });
       expect(mockPrisma.productVariant.update).not.toHaveBeenCalled();
+    });
+
+    it('adminBillingService.scanDispatchBarcode marks CONFIRMED order as SHIPPED without error', async () => {
+      mockPrisma.order.findFirst.mockResolvedValueOnce({
+        id: 888,
+        orderNumber: 'SW-WA-20261226-3758',
+        status: 'CONFIRMED',
+        items: [],
+        shipment: null,
+        payments: [],
+      });
+      mockPrisma.shipment.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.shipment.create.mockResolvedValueOnce({ id: 1, orderId: 888, status: 'IN_TRANSIT' });
+      mockPrisma.order.update.mockResolvedValueOnce({
+        id: 888,
+        orderNumber: 'SW-WA-20261226-3758',
+        status: 'SHIPPED',
+      });
+
+      const res = await adminBillingService.scanDispatchBarcode('SW-WA-20261226-3758', 0.75);
+      expect(res.alreadyDispatched).toBe(false);
+      expect(res.order.status).toBe('SHIPPED');
+      expect(mockPrisma.shipment.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          orderId: 888,
+          trackingNumber: 'SW-WA-20261226-3758',
+          status: 'IN_TRANSIT',
+          weight: 0.75,
+        }),
+      });
     });
     it('blocks checkout if ERP /api/sync/stock reports insufficient availableStock', async () => {
       global.fetch = jest.fn().mockResolvedValue({
