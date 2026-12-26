@@ -387,6 +387,26 @@ const getOrCreateCustomProduct = async (tx) => {
 /**
  * Create a WhatsApp Custom Billing Order (saved as CONFIRMED so it counts in Orders to be Shipped)
  */
+const assertLocalStockForUnbarcodedItems = (itemsToVerify = []) => {
+  for (const it of itemsToVerify) {
+    if (!it.product?.id) continue;
+    const hasBarcode = Boolean(
+      (it.variant?.barcode && String(it.variant.barcode).trim()) ||
+        (it.product?.barcode && String(it.product.barcode).trim())
+    );
+    if (!hasBarcode) {
+      const avail = it.variant ? it.variant.stockQuantity ?? 0 : it.product.stockQuantity ?? 0;
+      if (avail < it.quantity) {
+        const shadeLabel = it.variant?.variantValue ? ` (${it.variant.variantValue})` : '';
+        throw new AppError(
+          `Insufficient stock for "${it.product.name}"${shadeLabel}. Only ${avail} piece(s) available in store inventory.`,
+          400
+        );
+      }
+    }
+  }
+};
+
 const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
   const {
     shippingName,
@@ -502,6 +522,7 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
     }
     if (itemsToVerify.length > 0) {
       await erpSyncService.verifyLiveStock(itemsToVerify);
+      assertLocalStockForUnbarcodedItems(itemsToVerify);
     }
   }
 
@@ -1581,6 +1602,7 @@ const scanDispatchBarcode = async (rawCode = '', rawWeightKg = null) => {
     }
     if (itemsToVerify.length > 0) {
       await erpSyncService.verifyLiveStock(itemsToVerify);
+      assertLocalStockForUnbarcodedItems(itemsToVerify);
     }
   }
 

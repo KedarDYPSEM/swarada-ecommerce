@@ -160,34 +160,25 @@ const extractStockArrayFromResponse = (json) => {
  */
 const syncLocalStockFromVerification = async (item, availableStock) => {
   try {
-    if (item.variant?.id && item.variant?.erpVariantId) {
-      const allVariants = await prisma.productVariant.findMany({
-        where: { productId: item.variant.productId || item.product?.id },
-        select: { id: true, erpVariantId: true, stockQuantity: true },
+    if (item.variant?.id) {
+      const updatedVariant = await prisma.productVariant.update({
+        where: { id: item.variant.id },
+        data: { stockQuantity: availableStock },
       });
-      const isWebsiteColorSplit =
-        allVariants.length > 1 && allVariants.some((v) => !v.erpVariantId);
-
-      if (!isWebsiteColorSplit) {
-        const updatedVariant = await prisma.productVariant.update({
-          where: { id: item.variant.id },
-          data: { stockQuantity: availableStock },
-        });
-        const refreshed = await prisma.productVariant.findMany({
-          where: { productId: updatedVariant.productId },
-          select: { stockQuantity: true },
-        });
-        const totalStock = refreshed.reduce((sum, v) => sum + (v.stockQuantity || 0), 0);
-        await prisma.product.update({
-          where: { id: updatedVariant.productId },
-          data: { stockQuantity: totalStock },
-        });
-        await prisma.inventory.updateMany({
-          where: { productId: updatedVariant.productId },
-          data: { quantity: totalStock },
-        });
-        return;
-      }
+      const refreshed = await prisma.productVariant.findMany({
+        where: { productId: updatedVariant.productId },
+        select: { stockQuantity: true },
+      });
+      const totalStock = refreshed.reduce((sum, v) => sum + (v.stockQuantity || 0), 0);
+      await prisma.product.update({
+        where: { id: updatedVariant.productId },
+        data: { stockQuantity: totalStock },
+      });
+      await prisma.inventory.updateMany({
+        where: { productId: updatedVariant.productId },
+        data: { quantity: totalStock },
+      });
+      return;
     }
 
     if (item.product?.id) {
@@ -209,6 +200,69 @@ const syncLocalStockFromVerification = async (item, availableStock) => {
   } catch (err) {
     console.warn('[ERP Stock Verify] Local stock sync note:', err.message);
   }
+};
+
+const conflictsWithItemVariant = (row, item) => {
+  if (!row) return true;
+  const itemSvId = item.variant?.id != null ? String(item.variant.id) : null;
+  const rowSvId =
+    row.storefrontVariantId != null && String(row.storefrontVariantId).trim() !== ''
+      ? String(row.storefrontVariantId).trim()
+      : null;
+  if (itemSvId && rowSvId && itemSvId !== rowSvId) return true;
+
+  const itemErpVId = normalizeStr(item.variant?.erpVariantId);
+  const rowErpVId = normalizeStr(row.erpVariantId ?? row.variantId);
+  if (itemErpVId && rowErpVId && itemErpVId !== rowErpVId) return true;
+
+  return false;
+};
+
+const findMatchingStockRow = (item, lookup) => {
+  const { byStorefrontVariantId, byErpVariantId, rowsByBarcode, bySku } = lookup;
+  const itemSvId = item.variant?.id != null ? String(item.variant.id) : null;
+  const erpVariantId = normalizeStr(item.variant?.erpVariantId || item.product?.erpVariantId);
+  const barcode = normalizeStr(item.variant?.barcode || item.product?.barcode);
+  const sku = normalizeStr(item.variant?.sku || item.product?.sku || item.productSku);
+
+  if (itemSvId && byStorefrontVariantId.has(itemSvId)) {
+    return byStorefrontVariantId.get(itemSvId);
+  }
+
+  if (erpVariantId && byErpVariantId.has(erpVariantId)) {
+    const candidate = byErpVariantId.get(erpVariantId);
+    if (!conflictsWithItemVariant(candidate, item)) return candidate;
+  }
+
+  if (barcode && rowsByBarcode.has(barcode)) {
+    const candidates = (rowsByBarcode.get(barcode) || []).filter(
+      (r) => !conflictsWithItemVariant(r, item)
+    );
+    if (sku) {
+      const byExactSku = candidates.find((r) => normalizeStr(r.sku) === sku);
+      if (byExactSku) return byExactSku;
+    }
+    if (candidates.length === 1) {
+      return candidates[0];
+    }
+  }
+
+  if (sku && bySku.has(sku)) {
+    const candidate = bySku.get(sku);
+    if (!conflictsWithItemVariant(candidate, item)) return candidate;
+  }
+
+  return null;
+};
+
+const getLocalItemStock = (item) => {
+  if (item.variant?.id != null) {
+    return parseStockInt(item.variant.stockQuantity);
+  }
+  if (item.product?.id != null) {
+    return parseStockInt(item.product.stockQuantity);
+  }
+  return null;
 };
 
 /**
@@ -299,33 +353,46 @@ const verifyLiveStock = async (items = []) => {
   }
 
   const stockRows = extractStockArrayFromResponse(json);
-  const byBarcode = new Map();
+  const byStorefrontVariantId = new Map();
+  const rowsByBarcode = new Map();
   const byErpVariantId = new Map();
   const bySku = new Map();
 
   for (const row of stockRows) {
+    const svId =
+      row.storefrontVariantId != null && String(row.storefrontVariantId).trim() !== ''
+        ? String(row.storefrontVariantId).trim()
+        : null;
     const b = normalizeStr(row.barcode);
     const vId = normalizeStr(row.erpVariantId ?? row.variantId);
     const s = normalizeStr(row.sku);
-    if (b) byBarcode.set(b, row);
+    if (svId) byStorefrontVariantId.set(svId, row);
+    if (b) {
+      if (!rowsByBarcode.has(b)) rowsByBarcode.set(b, []);
+      rowsByBarcode.get(b).push(row);
+    }
     if (vId) byErpVariantId.set(vId, row);
     if (s) bySku.set(s, row);
   }
 
+  const lookup = { byStorefrontVariantId, rowsByBarcode, byErpVariantId, bySku };
   const results = [];
   for (const item of erpItems) {
     const barcode = normalizeStr(item.variant?.barcode || item.product?.barcode);
-    const erpVariantId = normalizeStr(item.variant?.erpVariantId || item.product?.erpVariantId);
     const sku = normalizeStr(item.variant?.sku || item.product?.sku || item.productSku);
-
-    const matched =
-      (erpVariantId && byErpVariantId.get(erpVariantId)) ||
-      (barcode && byBarcode.get(barcode)) ||
-      (sku && bySku.get(sku)) ||
-      null;
+    const matched = findMatchingStockRow(item, lookup);
+    const localStock = getLocalItemStock(item);
+    const displayName = item.product?.name || item.productName || 'Saree';
+    const shadeLabel = item.variant?.variantValue ? ` (${item.variant.variantValue})` : '';
 
     if (!matched) {
-      results.push({ barcode, sku, status: 'NOT_RETURNED' });
+      if (localStock !== null && localStock < item.quantity) {
+        throw new AppError(
+          `Insufficient live stock for "${displayName}"${shadeLabel}. Only ${localStock} piece(s) available in store inventory.`,
+          400
+        );
+      }
+      results.push({ barcode, sku, availableStock: localStock, status: 'NOT_RETURNED' });
       continue;
     }
 
@@ -334,10 +401,32 @@ const verifyLiveStock = async (items = []) => {
     );
 
     if (availableStock !== null) {
+      const isUnstockedStorefrontMirror =
+        availableStock === 0 &&
+        matched.storefrontVariantId != null &&
+        String(matched.storefrontVariantId).trim() !== '' &&
+        localStock !== null &&
+        localStock > 0;
+
+      if (isUnstockedStorefrontMirror) {
+        if (localStock < item.quantity) {
+          throw new AppError(
+            `Insufficient live stock for "${displayName}"${shadeLabel}. Only ${localStock} piece(s) available in store inventory.`,
+            400
+          );
+        }
+        results.push({
+          barcode,
+          sku,
+          availableStock: localStock,
+          requested: item.quantity,
+          status: 'OK_LOCAL_STOCK',
+        });
+        continue;
+      }
+
       await syncLocalStockFromVerification(item, availableStock);
       if (availableStock < item.quantity) {
-        const displayName = item.product?.name || item.productName || 'Saree';
-        const shadeLabel = item.variant?.variantValue ? ` (${item.variant.variantValue})` : '';
         throw new AppError(
           `Insufficient live stock for "${displayName}"${shadeLabel}. Only ${availableStock} piece(s) available in store inventory.`,
           400
@@ -1037,6 +1126,30 @@ const ensureErpSchemaColumns = async () => {
     if (alters.length > 0) {
       console.log(`✅ [ERP Schema] Applied ${alters.length} schema update(s) to database.`);
     }
+
+    // Reconcile any parent Product.stockQuantity mismatch with the sum of its variants
+    const productsWithVariants = await prisma.product.findMany({
+      where: { isActive: true, variants: { some: {} } },
+      select: {
+        id: true,
+        stockQuantity: true,
+        variants: { where: { isActive: true }, select: { stockQuantity: true } },
+      },
+    });
+    for (const p of productsWithVariants) {
+      if (!p.variants || p.variants.length === 0) continue;
+      const variantSum = p.variants.reduce((sum, v) => sum + (v.stockQuantity || 0), 0);
+      if (p.stockQuantity !== variantSum) {
+        await prisma.product.update({
+          where: { id: p.id },
+          data: { stockQuantity: variantSum },
+        });
+        await prisma.inventory.updateMany({
+          where: { productId: p.id },
+          data: { quantity: variantSum },
+        });
+      }
+    }
   } catch (err) {
     console.warn('⚠️ [ERP Schema] Auto-migration check notice:', err.message);
   }
@@ -1170,6 +1283,9 @@ const upsertVariantsToErp = async (product) => {
   }
 
   const localVariants = Array.isArray(product.variants) ? product.variants : [];
+  const usedErpVariantIds = new Set();
+  const matchedLocalIds = new Set();
+
   for (const rv of returnedVariants) {
     if (!rv || typeof rv !== 'object') continue;
     const rvStorefrontId = parseInt(rv.storefrontVariantId, 10);
@@ -1178,10 +1294,11 @@ const upsertVariantsToErp = async (product) => {
 
     const localVariant =
       (Number.isInteger(rvStorefrontId) && localVariants.find((v) => v.id === rvStorefrontId)) ||
-      (rvSku && localVariants.find((v) => v.sku === rvSku)) ||
-      (rvName && localVariants.find((v) => v.variantValue === rvName));
+      (rvSku && localVariants.find((v) => v.sku === rvSku && !matchedLocalIds.has(v.id))) ||
+      (rvName && localVariants.find((v) => v.variantValue === rvName && !matchedLocalIds.has(v.id)));
 
     if (!localVariant) continue;
+    matchedLocalIds.add(localVariant.id);
 
     const rvErpProductId = normalizeStr(rv.erpProductId) || returnedErpProductId;
     const rvErpVariantId = normalizeStr(rv.erpVariantId);
@@ -1189,8 +1306,11 @@ const upsertVariantsToErp = async (product) => {
 
     const variantUpdate = {};
     if (rvErpProductId) variantUpdate.erpProductId = rvErpProductId;
-    if (rvErpVariantId) variantUpdate.erpVariantId = rvErpVariantId;
-    if (rvBarcode) variantUpdate.barcode = rvBarcode;
+    if (rvErpVariantId && !usedErpVariantIds.has(rvErpVariantId)) {
+      variantUpdate.erpVariantId = rvErpVariantId;
+      usedErpVariantIds.add(rvErpVariantId);
+    }
+    if (rvBarcode && !localVariant.barcode) variantUpdate.barcode = rvBarcode;
 
     if (Object.keys(variantUpdate).length > 0) {
       await prisma.productVariant.update({

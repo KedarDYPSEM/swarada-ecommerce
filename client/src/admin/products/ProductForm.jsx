@@ -1496,13 +1496,10 @@ export const ProductForm = () => {
                       </label>
                       <input
                         type="text"
-                        readOnly={Boolean(v.erpVariantId)}
                         value={v.variantValue}
                         onChange={(e) => handleVariantChange(idx, 'variantValue', e.target.value)}
                         placeholder="e.g. Peacock Blue, Rani Pink, Wine Red"
-                        className={`w-full px-3 py-1.5 text-xs border border-neutral-200 rounded ${
-                          v.erpVariantId ? 'bg-neutral-100 text-neutral-700 cursor-not-allowed' : 'bg-white'
-                        }`}
+                        className="w-full px-3 py-1.5 text-xs border border-neutral-200 rounded bg-white"
                         required
                       />
                     </div>
@@ -1535,13 +1532,10 @@ export const ProductForm = () => {
                       <input
                         type="number"
                         min="0"
-                        readOnly={Boolean(v.erpVariantId)}
                         value={v.stockQuantity}
                         onChange={(e) => handleVariantChange(idx, 'stockQuantity', e.target.value)}
                         placeholder="10"
-                        className={`w-full px-3 py-1.5 text-xs border border-neutral-200 rounded ${
-                          v.erpVariantId ? 'bg-neutral-100 text-neutral-700 cursor-not-allowed' : 'bg-white'
-                        }`}
+                        className="w-full px-3 py-1.5 text-xs border border-neutral-200 rounded bg-white"
                       />
                     </div>
                   </div>

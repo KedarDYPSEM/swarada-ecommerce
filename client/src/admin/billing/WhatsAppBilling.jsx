@@ -1565,23 +1565,39 @@ export const WhatsAppBilling = () => {
 
                       {prod.variants && prod.variants.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 pl-11">
-                          {prod.variants.map((v) => (
-                            <button
-                              key={v.id}
-                              type="button"
-                              onClick={() => handleAddCatalogProduct(prod, v)}
-                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-neutral-300 bg-white hover:border-[#641B32] text-[10px] font-medium cursor-pointer"
-                            >
-                              {v.imageUrl && (
-                                <img
-                                  src={v.imageUrl}
-                                  alt={v.variantValue}
-                                  className="w-3.5 h-3.5 rounded-sm object-cover"
-                                />
-                              )}
-                              <span>{v.variantValue}</span>
-                            </button>
-                          ))}
+                          {prod.variants.map((v) => {
+                            const vStock = v.stockQuantity ?? 0;
+                            return (
+                              <button
+                                key={v.id}
+                                type="button"
+                                onClick={() => handleAddCatalogProduct(prod, v)}
+                                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-medium cursor-pointer ${
+                                  vStock > 0
+                                    ? 'border-neutral-300 bg-white hover:border-[#641B32] text-neutral-900'
+                                    : 'border-neutral-200 bg-neutral-50 text-neutral-400 hover:border-neutral-300'
+                                }`}
+                              >
+                                {v.imageUrl && (
+                                  <img
+                                    src={v.imageUrl}
+                                    alt={v.variantValue}
+                                    className="w-3.5 h-3.5 rounded-sm object-cover"
+                                  />
+                                )}
+                                <span>{v.variantValue}</span>
+                                <span
+                                  className={`px-1 rounded text-[9px] font-bold ${
+                                    vStock > 0
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-rose-100 text-rose-700'
+                                  }`}
+                                >
+                                  {vStock}
+                                </span>
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
                     </div>

@@ -591,9 +591,177 @@ describe('ERP Inventory Sync Integration', () => {
       expect(created.variants[0].erpVariantId).toBe('erp-v-901');
       expect(created.variants[0].barcode).toBe('890999000901');
     });
+
+    it('preserves distinct local barcodes when POS variants-upsert echoes a single shared barcode', async () => {
+      mockPrisma.product.findUnique.mockResolvedValue({
+        id: 17,
+        erpProductId: 'erp-17',
+        name: 'Pocham Pallu Silk',
+        sku: 'SN666',
+        barcode: null,
+        stockQuantity: 2,
+      });
+      mockPrisma.productVariant.findMany.mockResolvedValue([
+        { id: 48 },
+        { id: 49 },
+      ]);
+      mockPrisma.product.update.mockResolvedValue({
+        id: 17,
+        erpProductId: 'erp-17',
+        name: 'Pocham Pallu Silk',
+        sku: 'SN666',
+        sellingPrice: 999,
+        mrp: 1450,
+        images: [],
+        categories: [],
+        attributes: [],
+        variants: [
+          {
+            id: 48,
+            erpProductId: 'erp-17',
+            erpVariantId: 'ev-48',
+            variantValue: 'Purple',
+            sku: 'SN666-CLR1',
+            barcode: 'PP966',
+            priceAdjustment: 0,
+            stockQuantity: 1,
+          },
+          {
+            id: 49,
+            erpProductId: 'erp-17',
+            erpVariantId: 'ev-49',
+            variantValue: 'Petrol blue',
+            sku: 'SN666-CLR2',
+            barcode: 'PP727',
+            priceAdjustment: 0,
+            stockQuantity: 1,
+          },
+        ],
+      });
+      mockPrisma.productVariant.update.mockResolvedValue({});
+
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            success: true,
+            data: {
+              erpProductId: 'erp-17',
+              variants: [
+                {
+                  storefrontVariantId: '48',
+                  erpVariantId: 'ev-48',
+                  variantName: 'Purple',
+                  sku: 'SN666-CLR1',
+                  barcode: 'PP727',
+                },
+                {
+                  storefrontVariantId: '49',
+                  erpVariantId: 'ev-49',
+                  variantName: 'Petrol blue',
+                  sku: 'SN666-CLR2',
+                  barcode: 'PP727',
+                },
+              ],
+            },
+          }),
+      });
+
+      const updated = await adminProductService.updateProduct(17, { name: 'Pocham Pallu Silk' }, 1);
+      expect(updated.variants[0].barcode).toBe('PP966');
+      expect(updated.variants[1].barcode).toBe('PP727');
+    });
   });
 
   describe('Live Stock Verification & Order Movements', () => {
+    it('ignores shared-barcode collision from a different variant and uses local variant stock (e.g. KG24 Orange has 3)', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            success: true,
+            data: [
+              {
+                barcode: 'KG191',
+                erpVariantId: '82ce1e94-shewali-green',
+                storefrontVariantId: '110',
+                variantName: 'Shewali Green',
+                availableStock: 0,
+                currentStock: 0,
+              },
+            ],
+          }),
+      });
+
+      const res = await erpSyncService.verifyLiveStock([
+        {
+          product: { id: 25, name: 'Kalyani Gadhwal ', sku: 'KG24', stockQuantity: 31 },
+          variant: {
+            id: 92,
+            variantValue: 'Orange',
+            sku: 'KG24-CLR4',
+            barcode: 'KG191',
+            erpVariantId: 'a2015fbb-orange',
+            stockQuantity: 3,
+          },
+          quantity: 1,
+          productName: 'Kalyani Gadhwal ',
+        },
+      ]);
+
+      expect(res.results[0]).toMatchObject({
+        sku: 'KG24-CLR4',
+        availableStock: 3,
+        status: 'NOT_RETURNED',
+      });
+      expect(mockPrisma.productVariant.update).not.toHaveBeenCalled();
+    });
+
+    it('trusts positive local variant stock when POS mirrors storefront variant at 0 opening stock', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            success: true,
+            data: [
+              {
+                barcode: 'KG191',
+                erpVariantId: 'a2015fbb-orange',
+                storefrontVariantId: '92',
+                variantName: 'Orange',
+                availableStock: 0,
+                currentStock: 0,
+              },
+            ],
+          }),
+      });
+
+      const res = await erpSyncService.verifyLiveStock([
+        {
+          product: { id: 25, name: 'Kalyani Gadhwal ', sku: 'KG24', stockQuantity: 31 },
+          variant: {
+            id: 92,
+            variantValue: 'Orange',
+            sku: 'KG24-CLR4',
+            barcode: 'KG191',
+            erpVariantId: 'a2015fbb-orange',
+            stockQuantity: 3,
+          },
+          quantity: 1,
+          productName: 'Kalyani Gadhwal ',
+        },
+      ]);
+
+      expect(res.results[0]).toMatchObject({
+        sku: 'KG24-CLR4',
+        availableStock: 3,
+        status: 'OK_LOCAL_STOCK',
+      });
+      expect(mockPrisma.productVariant.update).not.toHaveBeenCalled();
+    });
     it('blocks checkout if ERP /api/sync/stock reports insufficient availableStock', async () => {
       global.fetch = jest.fn().mockResolvedValue({
         ok: true,
