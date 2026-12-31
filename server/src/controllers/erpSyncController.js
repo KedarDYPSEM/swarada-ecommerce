@@ -55,6 +55,25 @@ const exportVariants = catchAsync(async (req, res) => {
 });
 
 /**
+ * Export Website & WhatsApp orders for ERP sales & GST reconciliation
+ * Verifies x-sync-secret header against process.env.ERP_SYNC_SECRET
+ */
+const exportOrders = catchAsync(async (req, res) => {
+  if (!hasValidSyncSecret(req)) {
+    return res.status(401).json({
+      success: false,
+      message: 'Unauthorized: Invalid or missing x-sync-secret header.',
+    });
+  }
+
+  const data = await erpSyncService.exportOrdersForErp({ limit: req.query?.limit });
+  return res.status(200).json({
+    success: true,
+    data,
+  });
+});
+
+/**
  * Admin-protected trigger to sync all matched storefront products from ERP catalog
  */
 const syncErpNow = catchAsync(async (req, res) => {
@@ -81,6 +100,7 @@ module.exports = {
   getErpCatalog,
   handleErpStockWebhook,
   exportVariants,
+  exportOrders,
   syncErpNow,
   getErpLogs,
 };

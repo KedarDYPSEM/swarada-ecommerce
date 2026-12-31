@@ -451,8 +451,112 @@ const verifyLiveStock = async (items = []) => {
   return { checked: true, results };
 };
 
+const detectOrderChannel = (order = {}) => {
+  const ordNo = String(order.orderNumber || '').trim().toUpperCase();
+  const adminNotes = String(order.adminNotes || '');
+  if (ordNo.startsWith('SW-WA-') || adminNotes.includes('[WA_BILL_META]')) {
+    return 'whatsapp';
+  }
+  return 'storefront';
+};
+
+const extractAllOrderItemsForErp = (order = {}) => {
+  const items = [];
+  const metaErpItems = [];
+
+  if (typeof order.adminNotes === 'string' && order.adminNotes.includes('[WA_BILL_META]')) {
+    try {
+      const s = order.adminNotes.indexOf('[WA_BILL_META]');
+      const e = order.adminNotes.indexOf('[/WA_BILL_META]');
+      if (s !== -1 && e > s) {
+        const meta = JSON.parse(order.adminNotes.slice(s + 14, e).trim());
+        if (Array.isArray(meta?.erpItems)) {
+          metaErpItems.push(...meta.erpItems);
+        }
+      }
+    } catch {}
+  }
+
+  for (const item of (order.items || [])) {
+    const rawSku = normalizeStr(item.productSku || item.product?.sku);
+    const hasDistinctErpVar = Boolean(normalizeStr(item.variant?.erpVariantId));
+    let erpVariantId = normalizeStr(item.variant?.erpVariantId || item.product?.erpVariantId);
+    let barcode = normalizeStr(item.variant?.barcode || item.product?.barcode);
+    let sku = hasDistinctErpVar
+      ? normalizeStr(item.variant?.sku || rawSku)
+      : normalizeStr(item.product?.sku || rawSku || item.variant?.sku);
+
+    if (rawSku === 'WA-CUSTOM' && !erpVariantId && metaErpItems.length > 0) {
+      const matchMeta = metaErpItems.find((m) => m && (m.sku === rawSku || m.erpVariantId || m.barcode));
+      if (matchMeta) {
+        erpVariantId = erpVariantId || normalizeStr(matchMeta.erpVariantId);
+        barcode = barcode || normalizeStr(matchMeta.barcode);
+        sku = normalizeStr(matchMeta.sku) || sku;
+      }
+    }
+
+    items.push({
+      erpVariantId: erpVariantId || null,
+      barcode: barcode || null,
+      sku: sku || rawSku || 'WA-CUSTOM',
+      productName: item.productName || item.product?.name || 'Saree Item',
+      quantity: Math.max(1, parseInt(item.quantity, 10) || 1),
+      unitPrice: parseFloat(item.unitPrice || 0) || 0,
+    });
+  }
+
+  for (const ei of metaErpItems) {
+    if (!ei || (!ei.erpVariantId && !ei.barcode && !ei.sku)) continue;
+    const exists = items.some(
+      (m) =>
+        (ei.erpVariantId && m.erpVariantId === ei.erpVariantId) ||
+        (ei.barcode && m.barcode === ei.barcode)
+    );
+    if (!exists) {
+      items.push({
+        erpVariantId: normalizeStr(ei.erpVariantId),
+        barcode: normalizeStr(ei.barcode),
+        sku: normalizeStr(ei.sku),
+        quantity: Math.max(1, parseInt(ei.quantity, 10) || 1),
+        unitPrice: parseFloat(ei.unitPrice || 0) || 0,
+      });
+    }
+  }
+
+  return items;
+};
+
+const buildErpOrderPayload = (order = {}) => {
+  const channel = detectOrderChannel(order);
+  const payStatus = String(order.paymentStatus || '').toUpperCase();
+  const totalAmount = parseFloat(order.totalAmount || 0) || 0;
+  return {
+    externalOrderId: order.id,
+    source: channel === 'whatsapp' ? 'WHATSAPP' : 'WEBSITE',
+    channel,
+    orderNumber: order.orderNumber || null,
+    orderDate: (order.confirmedAt || order.createdAt || new Date()).toISOString
+      ? new Date(order.confirmedAt || order.createdAt || new Date()).toISOString()
+      : new Date().toISOString(),
+    status: order.status || 'CONFIRMED',
+    customer: {
+      name: order.shippingName || null,
+      phone: order.shippingPhone || null,
+      email: order.shippingEmail || null,
+      state: order.shippingState || 'Maharashtra',
+    },
+    paymentMethod: order.paymentMethod || 'RAZORPAY',
+    paymentStatus: order.paymentStatus || 'PAID',
+    paidAmount: payStatus === 'PAID' ? totalAmount : 0,
+    discountAmount: parseFloat(order.discountAmount || 0) || 0,
+    shippingAmount: parseFloat(order.shippingAmount || 0) || 0,
+    grandTotal: totalAmount,
+    items: extractAllOrderItemsForErp(order),
+  };
+};
+
 /**
- * Push stock movement (deduct or restore) for an order to ERP.
+ * Push stock movement (deduct or restore) AND full sales order record for an order to ERP.
  */
 const syncOrderStockMovement = async (orderOrId, mode = 'deduct', options = {}) => {
   const { apiUrl, syncSecret, isConfigured } = getErpConfig();
@@ -495,6 +599,8 @@ const syncOrderStockMovement = async (orderOrId, mode = 'deduct', options = {}) 
     return { skipped: true, reason: 'ORDER_OR_ITEMS_NOT_FOUND' };
   }
 
+  const orderMetaPayload = buildErpOrderPayload(order);
+
   const movementItems = [];
   for (const item of order.items) {
     const rawProductSku = normalizeStr(item.productSku || item.product?.sku);
@@ -514,6 +620,7 @@ const syncOrderStockMovement = async (orderOrId, mode = 'deduct', options = {}) 
       barcode: barcode || null,
       sku: sku || null,
       quantity: Math.max(1, parseInt(item.quantity, 10) || 1),
+      unitPrice: parseFloat(item.unitPrice || 0) || 0,
     });
   }
 
@@ -547,8 +654,12 @@ const syncOrderStockMovement = async (orderOrId, mode = 'deduct', options = {}) 
     } catch {}
   }
 
+  // If no stock-tracked items exist (e.g., manual WA-CUSTOM WhatsApp bill), still sync the sales order record via /api/sync/order
   if (movementItems.length === 0) {
-    return { skipped: true, reason: 'NO_SYNCABLE_ITEMS' };
+    return syncOrderRecordOnly(order, {
+      force: Boolean(options.force),
+      status: mode === 'restore' ? 'cancelled' : order.status,
+    });
   }
 
   // Idempotency guard via IntegrationLog
@@ -578,9 +689,9 @@ const syncOrderStockMovement = async (orderOrId, mode = 'deduct', options = {}) 
   }
 
   const payload = {
-    externalOrderId: order.id,
-    source: 'WEBSITE',
+    ...orderMetaPayload,
     mode,
+    forceUpdate: Boolean(options.force),
     items: movementItems,
   };
 
@@ -672,6 +783,7 @@ const syncExplicitStockMovement = async (externalOrderId, mode, rawItems = []) =
     externalOrderId,
     source: 'WEBSITE',
     mode,
+    stockOnly: true,
     items,
   };
 
@@ -1368,17 +1480,118 @@ const exportActiveVariants = async () => {
   return products.map(buildProductVariantSyncPayload);
 };
 
+/**
+ * Sync order financials to ERP (/api/sync/order) without modifying stock
+ * (used for WA-CUSTOM WhatsApp bills or when deductStock=false).
+ */
+const syncOrderRecordOnly = async (orderOrId, options = {}) => {
+  const { apiUrl, syncSecret, isConfigured } = getErpConfig();
+  if (!isConfigured) {
+    return { skipped: true, reason: 'ERP_NOT_CONFIGURED' };
+  }
+
+  let order = typeof orderOrId === 'object' && orderOrId !== null ? orderOrId : null;
+  const orderId = order ? order.id : parseInt(orderOrId, 10);
+  if (!orderId || isNaN(orderId)) return { skipped: true };
+
+  if (!order || !Array.isArray(order.items)) {
+    order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { items: { include: { product: true, variant: true } } },
+    });
+  }
+  if (!order) return { skipped: true };
+
+  const payload = {
+    ...buildErpOrderPayload(order),
+    ...(options.status ? { status: options.status } : {}),
+    forceUpdate: Boolean(options.force),
+  };
+
+  let responseData = null;
+  let errorMessage = null;
+  let status = 'FAILED';
+
+  try {
+    const response = await fetch(`${apiUrl}/api/sync/order`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-sync-secret': syncSecret,
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    });
+    const rawText = await response.text();
+    try {
+      responseData = rawText ? JSON.parse(rawText) : { httpStatus: response.status };
+    } catch {
+      responseData = { rawText, httpStatus: response.status };
+    }
+    if (response.ok) status = 'SUCCESS';
+    else errorMessage = responseData?.message || responseData?.error || `HTTP ${response.status}`;
+  } catch (err) {
+    errorMessage = err.message;
+  }
+
+  await prisma.integrationLog
+    .create({
+      data: {
+        service: 'ERP',
+        action: 'ORDER_RECORD_SYNC',
+        referenceType: 'ORDER',
+        referenceId: order.id,
+        status,
+        requestData: payload,
+        responseData,
+        errorMessage,
+      },
+    })
+    .catch(() => {});
+
+  return { success: status === 'SUCCESS', responseData, errorMessage };
+};
+
+/**
+ * Export Website & WhatsApp Billing orders for ERP pull (`GET /api/sync/export-orders`).
+ */
+const exportOrdersForErp = async ({ limit = 1000 } = {}) => {
+  const take = Math.min(2000, Math.max(1, parseInt(limit, 10) || 1000));
+  const orders = await prisma.order.findMany({
+    where: {
+      status: {
+        in: ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED', 'REFUNDED'],
+      },
+    },
+    orderBy: { createdAt: 'asc' },
+    take,
+    include: {
+      items: {
+        include: {
+          product: true,
+          variant: true,
+        },
+      },
+    },
+  });
+
+  return orders.map(buildErpOrderPayload);
+};
+
 module.exports = {
   getErpConfig,
   fetchErpCatalog,
   verifyLiveStock,
   syncOrderStockMovement,
+  syncOrderRecordOnly,
   syncExplicitStockMovement,
   processErpWebhook,
   reconcileBarcodesFromErp,
   syncFullCatalogFromErp,
   upsertVariantsToErp,
   exportActiveVariants,
+  exportOrdersForErp,
   getErpLogs,
   ensureErpSchemaColumns,
 };

@@ -725,6 +725,10 @@ const createWhatsAppOrder = async (payload = {}, adminUserId = null) => {
     erpSyncService
       .syncOrderStockMovement(createdOrder, 'deduct')
       .catch((err) => console.warn('ERP WhatsApp order deduct error:', err.message));
+  } else {
+    erpSyncService
+      .syncOrderRecordOnly(createdOrder)
+      .catch((err) => console.warn('ERP WhatsApp order sync error:', err.message));
   }
 
   return createdOrder;
@@ -1197,6 +1201,10 @@ const updateWhatsAppOrder = async (orderIdRaw, payload = {}, adminUserId = null)
     erpSyncService
       .syncOrderStockMovement(updatedOrder, 'deduct', { force: true })
       .catch((err) => console.warn('ERP WhatsApp edit deduct error:', err.message));
+  } else {
+    erpSyncService
+      .syncOrderRecordOnly(updatedOrder, { force: true })
+      .catch((err) => console.warn('ERP WhatsApp edit sync error:', err.message));
   }
 
   return updatedOrder;
