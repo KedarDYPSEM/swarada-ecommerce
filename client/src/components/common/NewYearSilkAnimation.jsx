@@ -401,20 +401,6 @@ export const NewYearSilkAnimation = () => {
           </div>
         </div>
 
-        {/* Stamped Lotus Seal */}
-        <div
-          className={`mt-5 sm:mt-6 transition-all ${
-            isSealed
-              ? 'animate-[ny-seal-stamp_0.48s_cubic-bezier(0.22,1.25,0.36,1)_forwards]'
-              : 'opacity-0 scale-150 pointer-events-none'
-          }`}
-        >
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-[#F3E2B8]/70 bg-gradient-to-r from-[#C5A05A] via-[#F3E2B8] to-[#D4AF37] text-[#3D0817] shadow-xl">
-            <span className="text-[10px] sm:text-xs font-royal font-bold tracking-[0.22em] uppercase">
-              ✦ Pure Silk • Woven Tradition ✦
-            </span>
-          </div>
-        </div>
       </div>
     </div>
   );
