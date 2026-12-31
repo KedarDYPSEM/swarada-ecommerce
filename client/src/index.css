@@ -116,6 +116,57 @@
   }
 }
 
+/* New Year Stitched Silk Intro Keyframes */
+@keyframes ny-stitch-draw {
+  from {
+    stroke-dashoffset: 260;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ny-letter-throw {
+  0% {
+    opacity: 0;
+    transform: translateY(34px) scaleY(1.35) scaleX(0.75);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-4px) scaleY(0.96) scaleX(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1) scaleX(1);
+  }
+}
+
+@keyframes ny-seal-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.15) rotate(-6deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.95) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes ny-seal-ring {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.1);
+  }
+}
+
 /* Luxury Utilities */
 .gold-gradient {
   background: linear-gradient(135deg, #C5A05A 0%, #F3E2B8 45%, #D4AF37 70%, #9A7836 100%);
